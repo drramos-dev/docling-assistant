@@ -558,7 +558,7 @@ export default function PdfEditor() {
       const pdf = await pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
       pdfDocRef.current = pdf;
       const dims: { width: number; height: number }[] = [];
-      const items: TextItem[] = [];
+      const rawByPage: Record<number, NativeTextRun[]> = {};
       for (let i = 1; i <= pdf.numPages; i++) {
         const page = await pdf.getPage(i);
         const viewport = page.getViewport({ scale: RENDER_SCALE });
@@ -606,44 +606,19 @@ export default function PdfEditor() {
             text: raw.str,
           });
         }
-        pageRuns
-          .sort((a, b) => a.pdfBaselineY - b.pdfBaselineY || a.pdfX - b.pdfX)
-          .forEach((run) => {
-            const last = items[items.length - 1];
-            if (last?.source === "native" && sameNativeRun({ ...last, text: last.original }, run)) {
-              const merged = mergeNativeRun({ ...last, text: last.original }, run);
-              items[items.length - 1] = {
-                ...last,
-                x: merged.x,
-                y: merged.y,
-                width: merged.width,
-                height: merged.height,
-                pdfX: merged.pdfX,
-                pdfBaselineY: merged.pdfBaselineY,
-                pdfWidth: merged.pdfWidth,
-                pdfFontSize: merged.pdfFontSize,
-                original: merged.text,
-                current: merged.text,
-              };
-            } else {
-              const { text, ...rest } = run;
-              items.push({
-                id: uid(),
-                ...rest,
-                source: "native",
-                original: text,
-                current: text,
-              });
-            }
-          });
+        pageRuns.sort((a, b) => a.pdfBaselineY - b.pdfBaselineY || a.pdfX - b.pdfX);
+        rawByPage[i] = pageRuns;
       }
+      rawPageRunsRef.current = rawByPage;
+      const { items, log } = recomputeNativeFromRaw(rawByPage, mergeThresholds);
       setTextItems(items);
+      setMergeLog(log);
       setPages(dims);
     } catch (err) {
       console.error("PDF load error:", err);
       toast.error("Não foi possível abrir este PDF");
     }
-  }, []);
+  }, [mergeThresholds]);
 
   // Render pages into canvases after they mount
   useEffect(() => {
