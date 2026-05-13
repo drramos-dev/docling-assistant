@@ -596,14 +596,15 @@ export default function PdfEditor() {
                 italic?: boolean;
                 black?: boolean;
                 name?: string;
+                loadedName?: string;
               };
-              let cssFamily: string | undefined;
+              let cssFamily = f?.loadedName;
               if (f?.data && f.data.byteLength > 0) {
                 const bytes = new Uint8Array(f.data);
                 if (!fontDataRef.current.has(id)) {
                   fontDataRef.current.set(id, bytes);
                 }
-                if (typeof FontFace !== "undefined" && "fonts" in document) {
+                if (!cssFamily && typeof FontFace !== "undefined" && "fonts" in document) {
                   const loadedName = safeFontFamilyId(id);
                   cssFamily = loadedName;
                   if (!loadedFontFacesRef.current.has(loadedName)) {
