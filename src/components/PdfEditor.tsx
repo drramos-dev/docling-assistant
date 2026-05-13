@@ -1453,9 +1453,9 @@ export default function PdfEditor() {
               <div className="flex items-center justify-between gap-2">
                 <span
                   className="text-xs"
-                  title="Sempre reusar a fonte embutida no PDF original. Se ela não puder ser extraída, o trecho não é redesenhado (mantém o glyph original)."
+                  title="Bloqueia cor, fonte, negrito e itálico originais; somente o texto digitado muda no preview e no export."
                 >
-                  Forçar fonte original
+                  Bloquear estilo original
                 </span>
                 <input
                   type="checkbox"
@@ -1518,8 +1518,8 @@ export default function PdfEditor() {
               {exportPlan.willSkip.length > 0 && (
                 <div className="text-[11px] rounded border border-rose-300/60 bg-rose-50 text-rose-900 px-2 py-1.5 leading-snug space-y-1">
                   <div>
-                    "Forçar fonte original" está ativo · estes trechos não serão
-                    aplicados no PDF (glyph original mantido):
+                    A fonte original não pôde ser extraída nestes trechos; será usada
+                    uma variante padrão mantendo peso/itálico e cor originais:
                   </div>
                   <ul className="max-h-28 overflow-auto space-y-0.5">
                     {exportPlan.willSkip.slice(0, 6).map((t) => (
@@ -1620,9 +1620,7 @@ export default function PdfEditor() {
               )}
               {exportReport.skipped > 0 && (
                 <div className="text-[11px] rounded border border-rose-300/60 bg-rose-50 text-rose-900 px-2 py-1.5 leading-snug">
-                  {exportReport.skipped} edição(ões) não foram aplicadas porque a
-                  fonte original não pôde ser extraída e "Forçar fonte original"
-                  está ativo.
+                  {exportReport.skipped} edição(ões) não foram aplicadas.
                 </div>
               )}
               {exportReport.mismatches.length > 0 && (
