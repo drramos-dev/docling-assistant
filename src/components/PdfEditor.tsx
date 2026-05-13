@@ -758,7 +758,8 @@ export default function PdfEditor() {
           });
           continue;
         } else {
-          font = await getFont(pickStdFont(it.fontName));
+          const meta = it.pdfjsFontId ? fontMeta[it.pdfjsFontId] : undefined;
+          font = await getFont(pickStdFont(it.fontName, meta));
           usedFont = "fallback";
           report.fallbackUsed++;
           report.fallbackItems.push({
