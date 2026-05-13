@@ -295,10 +295,15 @@ function getTextBoxStyle(t: TextItem): CSSProperties {
 
 function getWhiteoutStyle(t: TextItem, strong = false): CSSProperties {
   const hasRot = Math.abs(t.rotationDeg) > 0.5;
-  const k = strong ? 1.6 : 1;
-  const padX = Math.max(1, t.height * 0.14 * k);
-  const padTop = Math.max(1, t.height * 0.22 * k);
-  const padBottom = Math.max(2, t.height * 0.32 * k);
+  // The pdf.js reported height is the glyph cap-height, not the full em
+  // box. The rendered text on the canvas often extends above and below
+  // this box (ascenders, descenders, stroke thickness on bold fonts), so
+  // we pad generously to make sure the original text is fully covered
+  // before drawing the replacement on top of it.
+  const k = strong ? 1.8 : 1.4;
+  const padX = Math.max(2, t.height * 0.22 * k);
+  const padTop = Math.max(3, t.height * 0.55 * k);
+  const padBottom = Math.max(3, t.height * 0.45 * k);
   return {
     position: "absolute",
     left: t.x - padX,
@@ -2128,7 +2133,11 @@ export default function PdfEditor() {
                           );
                           const { fontFamily, isBold, isItalic } = getItemFontStyle(t, meta);
                           const fitScale = getPreviewFitScale(t, fontFamily, isBold, isItalic);
-                          const fittedFontSize = t.height * fitScale;
+                          // pdf.js reports glyph cap-height in `height`; CSS
+                          // font-size sets the em box, which is ~1.35x the
+                          // cap-height. Scale up so the replacement glyphs
+                          // match the visual size of the original text.
+                          const fittedFontSize = t.height * fitScale * 1.35;
                           const textColor = t.color || "#000";
                           return (
                             <div
