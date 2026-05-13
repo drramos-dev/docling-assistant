@@ -1631,7 +1631,7 @@ export default function PdfEditor() {
                     {" "}
                     ·{" "}
                     <span className="text-rose-600">
-                      {exportReport.skipped} ignorado(s)
+                      {exportReport.skipped} bloqueado(s)
                     </span>
                   </>
                 )}
@@ -1691,7 +1691,7 @@ export default function PdfEditor() {
               )}
               {exportReport.skipped > 0 && (
                 <div className="text-[11px] rounded border border-rose-300/60 bg-rose-50 text-rose-900 px-2 py-1.5 leading-snug">
-                  {exportReport.skipped} edição(ões) não foram aplicadas.
+                  {exportReport.skipped} edição(ões) foram bloqueadas porque a fonte original não foi identificada.
                 </div>
               )}
               {exportReport.mismatches.length > 0 && (
