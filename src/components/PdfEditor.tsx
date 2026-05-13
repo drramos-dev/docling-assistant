@@ -150,6 +150,55 @@ function runDebugFromNative(r: NativeTextRun): RunDebug {
   };
 }
 
+function recomputeNativeFromRaw(
+  rawByPage: Record<number, NativeTextRun[]>,
+  th: MergeThresholds,
+): { items: TextItem[]; log: PageMergeLog[] } {
+  const items: TextItem[] = [];
+  const log: PageMergeLog[] = [];
+  const pages = Object.keys(rawByPage)
+    .map((k) => Number(k))
+    .sort((a, b) => a - b);
+  for (const page of pages) {
+    const runs = rawByPage[page] || [];
+    const merged: NativeTextRun[] = [];
+    const merges: PageMergeLog["merges"] = [];
+    runs.forEach((run, idx) => {
+      const last = merged[merges.length > 0 ? merged.length - 1 : merged.length - 1];
+      const top = merged[merged.length - 1];
+      if (top && sameNativeRun(top, run, th)) {
+        const gap = run.pdfX - (top.pdfX + top.pdfWidth);
+        const baselineDelta = Math.abs(run.pdfBaselineY - top.pdfBaselineY);
+        const sizeDelta = Math.abs(run.pdfFontSize - top.pdfFontSize);
+        merges.push({ from: idx, into: merged.length - 1, gap, baselineDelta, sizeDelta });
+        merged[merged.length - 1] = mergeNativeRun(top, run);
+      } else {
+        merged.push({ ...run });
+      }
+      void last;
+    });
+    for (const m of merged) {
+      const { text, ...rest } = m;
+      items.push({
+        id: uid(),
+        ...rest,
+        source: "native",
+        original: text,
+        current: text,
+      });
+    }
+    log.push({
+      page,
+      rawCount: runs.length,
+      mergedCount: merged.length,
+      raw: runs.map(runDebugFromNative),
+      merged: merged.map(runDebugFromNative),
+      merges,
+    });
+  }
+  return { items, log };
+}
+
 type FontMeta = {
   bold: boolean;
   italic: boolean;
