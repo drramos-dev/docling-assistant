@@ -1077,6 +1077,7 @@ export default function PdfEditor() {
         const meta = it.pdfjsFontId ? fontMeta[it.pdfjsFontId] : undefined;
         const isBold = !!meta?.bold;
         const isItalic = !!meta?.italic;
+        const angle = it.pdfRotationDeg;
         const customFont = forceOriginalFont ? await getCustomFont(it.pdfjsFontId) : null;
         let font: PDFFont;
         let usedFont: "original" | "fallback";
@@ -1120,7 +1121,6 @@ export default function PdfEditor() {
             variant,
           });
         }
-        const angle = it.pdfRotationDeg;
         const rad = (angle * Math.PI) / 180;
         const cos = Math.cos(rad);
         const sin = Math.sin(rad);
