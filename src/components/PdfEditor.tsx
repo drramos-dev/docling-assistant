@@ -18,6 +18,7 @@ import {
 import { toast } from "sonner";
 
 type PdfJsLib = typeof import("pdfjs-dist");
+type PdfDocumentProxy = Awaited<ReturnType<PdfJsLib["getDocument"]>["promise"]>;
 
 let pdfjsPromise: Promise<PdfJsLib> | null = null;
 
@@ -213,7 +214,7 @@ export default function PdfEditor() {
   const drawingRef = useRef(false);
   const [sigOpen, setSigOpen] = useState(false);
 
-  const pdfDocRef = useRef<Awaited<ReturnType<PdfJsLib["getDocument"]>>["promise"] extends Promise<infer T> ? T : never | null>(null);
+  const pdfDocRef = useRef<PdfDocumentProxy | null>(null);
 
   const loadPdf = useCallback(async (bytes: Uint8Array) => {
     try {
