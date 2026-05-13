@@ -1046,6 +1046,75 @@ export default function PdfEditor() {
             </Card>
           )}
 
+          {editedItems.length > 0 && (
+            <Card className="p-3 space-y-2">
+              <Label className="text-xs uppercase tracking-wide text-muted-foreground">
+                Pré-visualização do export
+              </Label>
+              <p className="text-[11px] text-muted-foreground leading-relaxed">
+                {editedItems.length} edição(ões) ·{" "}
+                <span className="text-emerald-600">
+                  {exportPlan.willUseOriginal.length} c/ fonte original
+                </span>
+                {exportPlan.willFallback.length > 0 && (
+                  <>
+                    {" · "}
+                    <span className="text-amber-600">
+                      {exportPlan.willFallback.length} substituído(s)
+                    </span>
+                  </>
+                )}
+                {exportPlan.willSkip.length > 0 && (
+                  <>
+                    {" · "}
+                    <span className="text-rose-600">
+                      {exportPlan.willSkip.length} ignorado(s)
+                    </span>
+                  </>
+                )}
+              </p>
+              {exportPlan.willFallback.length > 0 && (
+                <div className="text-[11px] rounded border border-amber-300/60 bg-amber-50 text-amber-900 px-2 py-1.5 leading-snug space-y-1">
+                  <div>
+                    Estes trechos serão redesenhados com fonte padrão (a original
+                    não pôde ser extraída):
+                  </div>
+                  <ul className="max-h-28 overflow-auto space-y-0.5">
+                    {exportPlan.willFallback.slice(0, 6).map((t) => (
+                      <li key={t.id} className="truncate">
+                        · p.{t.page} "{t.original}"
+                        {t.fontName ? (
+                          <span className="text-amber-700/80"> · {t.fontName}</span>
+                        ) : null}
+                      </li>
+                    ))}
+                    {exportPlan.willFallback.length > 6 && (
+                      <li>+{exportPlan.willFallback.length - 6} mais…</li>
+                    )}
+                  </ul>
+                </div>
+              )}
+              {exportPlan.willSkip.length > 0 && (
+                <div className="text-[11px] rounded border border-rose-300/60 bg-rose-50 text-rose-900 px-2 py-1.5 leading-snug space-y-1">
+                  <div>
+                    "Forçar fonte original" está ativo · estes trechos não serão
+                    aplicados no PDF (glyph original mantido):
+                  </div>
+                  <ul className="max-h-28 overflow-auto space-y-0.5">
+                    {exportPlan.willSkip.slice(0, 6).map((t) => (
+                      <li key={t.id} className="truncate">
+                        · p.{t.page} "{t.original}" → "{t.current}"
+                      </li>
+                    ))}
+                    {exportPlan.willSkip.length > 6 && (
+                      <li>+{exportPlan.willSkip.length - 6} mais…</li>
+                    )}
+                  </ul>
+                </div>
+              )}
+            </Card>
+          )}
+
           {exportReport && (
             <Card className="p-3 space-y-2">
               <Label className="text-xs uppercase tracking-wide text-muted-foreground">
