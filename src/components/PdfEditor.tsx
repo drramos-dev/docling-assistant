@@ -1336,12 +1336,8 @@ export default function PdfEditor() {
           rotate: degrees(angle),
         });
         // Draw replacement text with the same font size/style as the original.
-        let drawSize = it.pdfFontSize;
+        const drawSize = it.pdfFontSize;
         if (!it.current) continue;
-        const measuredAtOriginalSize = font.widthOfTextAtSize(it.current, drawSize);
-        if (measuredAtOriginalSize > it.pdfWidth && measuredAtOriginalSize > 0) {
-          drawSize = Math.max(1, drawSize * (it.pdfWidth / measuredAtOriginalSize));
-        }
         // Verify metrics: same font size as original and width within tolerance
         const finalMeasured = font.widthOfTextAtSize(it.current, drawSize);
         const expected =
