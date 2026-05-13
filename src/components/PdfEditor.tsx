@@ -969,17 +969,21 @@ export default function PdfEditor() {
                       }}
                       className="block pointer-events-none"
                     />
+                    {/* Whiteout preview for edited original text */}
+                    {allTextItems
+                      .filter((t) => t.page === pageNum && t.current !== t.original)
+                      .map((t) => (
+                        <div key={`whiteout-${t.id}`} style={getWhiteoutStyle(t)} />
+                      ))}
                     {/* Editable existing text layer */}
                     {showEditLayer &&
-              allTextItems
+                      allTextItems
                         .filter((t) => t.page === pageNum)
                         .slice()
                         .sort((a, b) => b.width * b.height - a.width * a.height)
                         .map((t) => {
                           const isEdited = t.current !== t.original;
                           const isEditing = editingItemId === t.id;
-                  const rot = t.rotationDeg;
-                  const hasRot = Math.abs(rot) > 0.5;
                           return (
                             <div
                               key={t.id}
@@ -989,19 +993,7 @@ export default function PdfEditor() {
                                 setEditingItemId(t.id);
                               }}
                               style={{
-                                position: "absolute",
-                        // For native items (x,y,height) describe top-left of the un-rotated
-                        // glyph box whose bottom-left sits on the baseline anchor (t[4],t[5]).
-                        // To make the click target line up at any rotation/scale, anchor at
-                        // the baseline point and rotate around bottom-left.
-                        left: hasRot ? t.x : t.x,
-                        top: hasRot ? t.y + t.height : t.y,
-                                width: t.width,
-                                height: t.height,
-                        transform: hasRot
-                          ? `translateY(-100%) rotate(${rot}deg)`
-                          : undefined,
-                        transformOrigin: hasRot ? "0 100%" : "top left",
+                                ...getTextBoxStyle(t),
                                 cursor: tool === "select" ? "text" : "default",
                                 background: isEditing
                                   ? "rgba(255,255,255,1)"
@@ -1041,6 +1033,8 @@ export default function PdfEditor() {
                                     lineHeight: 1,
                                     color: "#000",
                                     fontFamily: "Helvetica, Arial, sans-serif",
+                                    transform: `scaleX(${getPreviewFitScale(t)})`,
+                                    transformOrigin: "left center",
                                   }}
                                 />
                               ) : isEdited ? (
@@ -1051,6 +1045,9 @@ export default function PdfEditor() {
                                     color: "#000",
                                     fontFamily: "Helvetica, Arial, sans-serif",
                                     whiteSpace: "pre",
+                                    display: "inline-block",
+                                    transform: `scaleX(${getPreviewFitScale(t)})`,
+                                    transformOrigin: "left center",
                                   }}
                                 >
                                   {t.current}
