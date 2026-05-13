@@ -229,6 +229,31 @@ function hasOriginalStyle(t: TextItem, meta?: FontMeta, fontBytes?: Uint8Array) 
   return !!meta?.cssFamily || !!fontBytes?.byteLength;
 }
 
+function sameNativeRun(a: NativeTextRun, b: NativeTextRun) {
+  const samePage = a.page === b.page;
+  const sameFont = a.pdfjsFontId === b.pdfjsFontId;
+  const sameRotation = Math.abs(a.pdfRotationDeg - b.pdfRotationDeg) < 0.5;
+  const sameSize = Math.abs(a.pdfFontSize - b.pdfFontSize) <= Math.max(0.8, a.pdfFontSize * 0.08);
+  const sameBaseline = Math.abs(a.pdfBaselineY - b.pdfBaselineY) <= Math.max(1.8, a.pdfFontSize * 0.2);
+  const gap = b.pdfX - (a.pdfX + a.pdfWidth);
+  const tightGap = gap <= Math.max(a.pdfFontSize * 0.9, 12) && gap >= -Math.max(a.pdfFontSize * 0.25, 3);
+  return samePage && sameFont && sameRotation && sameSize && sameBaseline && tightGap;
+}
+
+function mergeNativeRun(a: NativeTextRun, b: NativeTextRun): NativeTextRun {
+  const gap = b.pdfX - (a.pdfX + a.pdfWidth);
+  const needsSpace = gap > Math.max(1.5, a.pdfFontSize * 0.18) && !a.text.endsWith(" ") && !b.text.startsWith(" ");
+  return {
+    ...a,
+    text: `${a.text}${needsSpace ? " " : ""}${b.text}`,
+    width: Math.max(a.x + a.width, b.x + b.width) - Math.min(a.x, b.x),
+    height: Math.max(a.height, b.height),
+    y: Math.min(a.y, b.y),
+    pdfWidth: Math.max(a.pdfX + a.pdfWidth, b.pdfX + b.pdfWidth) - Math.min(a.pdfX, b.pdfX),
+    pdfFontSize: Math.max(a.pdfFontSize, b.pdfFontSize),
+  };
+}
+
 function makeTextImage(
   text: string,
   fontSize: number,
