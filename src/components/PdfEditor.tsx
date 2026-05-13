@@ -282,6 +282,26 @@ export default function PdfEditor() {
   const [ocrEdits, setOcrEdits] = useState<Record<string, string>>({});
   const [replaceMode, setReplaceMode] = useState(true);
   const [forceOriginalFont, setForceOriginalFont] = useState(true);
+  // ---- Docling extraction mode ----
+  type ExtractionMode = "pdfjs" | "docling";
+  const [extractionMode, setExtractionMode] = useState<ExtractionMode>(() => {
+    if (typeof window === "undefined") return "pdfjs";
+    return (localStorage.getItem("pdfedit.extractionMode") as ExtractionMode) || "pdfjs";
+  });
+  const [doclingUrl, setDoclingUrl] = useState<string>(() => {
+    if (typeof window === "undefined") return "";
+    return localStorage.getItem("pdfedit.doclingUrl") || "";
+  });
+  const [doclingStatus, setDoclingStatus] = useState<
+    "idle" | "loading" | "success" | "error"
+  >("idle");
+  const [doclingMessage, setDoclingMessage] = useState<string>("");
+  useEffect(() => {
+    try { localStorage.setItem("pdfedit.extractionMode", extractionMode); } catch { /* noop */ }
+  }, [extractionMode]);
+  useEffect(() => {
+    try { localStorage.setItem("pdfedit.doclingUrl", doclingUrl); } catch { /* noop */ }
+  }, [doclingUrl]);
   type ExportReport = {
     edited: number;
     customFontUsed: number;
@@ -543,9 +563,157 @@ export default function PdfEditor() {
     setEditingItemId(null);
     setOcrWords([]);
     setOcrEdits({});
+    setDoclingStatus("idle");
+    setDoclingMessage("");
     await loadPdf(buf);
     toast.success("PDF carregado");
+    if (extractionMode === "docling" && doclingUrl.trim()) {
+      // Run Docling automatically when configured
+      setTimeout(() => { void runDoclingExtraction(buf); }, 0);
+    }
   };
+
+  // ---- Docling client ----
+  type DoclingSegment = {
+    text: string;
+    font_name?: string | null;
+    bold: boolean;
+    italic: boolean;
+    font_size: number;
+    x0: number; y0: number; x1: number; y1: number;
+    color?: string | null;
+    semantic?: string | null;
+  };
+  type DoclingResponse = {
+    engine: string;
+    docling_used: boolean;
+    pages: Array<{ page: number; width: number; height: number; segments: DoclingSegment[] }>;
+  };
+
+  const normalizeText = (s: string) =>
+    s.replace(/\s+/g, " ").trim().toLowerCase();
+
+  const runDoclingExtraction = useCallback(
+    async (bytesArg?: Uint8Array) => {
+      const url = doclingUrl.trim().replace(/\/+$/, "");
+      if (!url) {
+        toast.error("Configure a URL do backend Docling");
+        return;
+      }
+      const bytes = bytesArg ?? pdfBytes;
+      if (!bytes) {
+        toast.error("Carregue um PDF primeiro");
+        return;
+      }
+      setDoclingStatus("loading");
+      setDoclingMessage("Enviando PDF para o Docling…");
+      try {
+        const fd = new FormData();
+        const ab = bytes.slice().buffer as ArrayBuffer;
+        fd.append("file", new Blob([ab], { type: "application/pdf" }), fileName || "input.pdf");
+        const res = await fetch(`${url}/extract`, { method: "POST", body: fd });
+        if (!res.ok) {
+          const txt = await res.text().catch(() => "");
+          throw new Error(`HTTP ${res.status} ${res.statusText} ${txt.slice(0, 200)}`);
+        }
+        const data = (await res.json()) as DoclingResponse;
+
+        // Merge Docling style data into existing TextItems by matching
+        // page + text equality + nearest bbox center (PDF space, top-left origin).
+        let matched = 0;
+        let bolds = 0;
+        let italics = 0;
+        const newMeta: Record<string, FontMeta> = {};
+        setTextItems((items) => {
+          // index items per page for fast lookup
+          const byPage = new Map<number, TextItem[]>();
+          for (const it of items) {
+            const arr = byPage.get(it.page) ?? [];
+            arr.push(it);
+            byPage.set(it.page, arr);
+          }
+          const next = items.map((it) => ({ ...it }));
+          const used = new Set<string>();
+          let segIdx = 0;
+          for (const pg of data.pages) {
+            const pageDims = pages[pg.page - 1];
+            const pageHeightPdf =
+              pageDims && pdfDocRef.current ? undefined : undefined;
+            const candidates = byPage.get(pg.page) ?? [];
+            for (const seg of pg.segments) {
+              segIdx += 1;
+              const target = normalizeText(seg.text);
+              if (!target) continue;
+              // Docling y is top-left; pdf-lib/pdf.js baselineY is bottom-left.
+              // We compare by center using a y conversion done per item.
+              const segCx = (seg.x0 + seg.x1) / 2;
+              const segCy = (seg.y0 + seg.y1) / 2;
+              let best: { idx: number; score: number } | null = null;
+              for (let i = 0; i < candidates.length; i++) {
+                const cand = candidates[i];
+                if (used.has(cand.id)) continue;
+                const candText = normalizeText(cand.original);
+                if (!candText) continue;
+                const textOk =
+                  candText === target ||
+                  candText.includes(target) ||
+                  target.includes(candText);
+                if (!textOk) continue;
+                // bbox proximity in PDF space (top-left origin for Docling)
+                const candCx = cand.pdfX + cand.pdfWidth / 2;
+                // Convert pdf.js bottom-left baseline to top-origin center.
+                // We don't have page height here reliably per item; use a
+                // proxy: compare absolute |cy - candCyTop| if possible.
+                // Fallback: only use x distance + size diff.
+                const sizeDiff = Math.abs(cand.pdfFontSize - seg.font_size);
+                const xDist = Math.abs(candCx - segCx);
+                const score = xDist + sizeDiff * 4;
+                if (!best || score < best.score) best = { idx: i, score };
+                void segCy;
+                void pageHeightPdf;
+              }
+              if (best) {
+                const cand = candidates[best.idx];
+                used.add(cand.id);
+                const ni = next.findIndex((n) => n.id === cand.id);
+                if (ni >= 0) {
+                  const synthId = `docling::${segIdx}`;
+                  next[ni].pdfjsFontId = synthId;
+                  if (seg.font_name) next[ni].fontName = seg.font_name;
+                  newMeta[synthId] = {
+                    bold: !!seg.bold,
+                    italic: !!seg.italic,
+                    name: seg.font_name || undefined,
+                  };
+                  matched += 1;
+                  if (seg.bold) bolds += 1;
+                  if (seg.italic) italics += 1;
+                }
+              }
+            }
+          }
+          return next;
+        });
+        if (Object.keys(newMeta).length) {
+          setFontMeta((prev) => ({ ...prev, ...newMeta }));
+        }
+        setDoclingStatus("success");
+        setDoclingMessage(
+          `Docling: ${matched} trecho(s) enriquecido(s) · ${bolds} negrito · ${italics} itálico${
+            data.docling_used ? " · semântica ativa" : " · sem modelo semântico"
+          }`,
+        );
+        toast.success(`Docling: ${matched} trecho(s) com estilo extraído`);
+      } catch (err) {
+        console.error("Docling extraction failed:", err);
+        setDoclingStatus("error");
+        const msg = err instanceof Error ? err.message : String(err);
+        setDoclingMessage(`Falha: ${msg}`);
+        toast.error("Falha ao chamar Docling — veja o card de extração");
+      }
+    },
+    [doclingUrl, pdfBytes, fileName, pages],
+  );
 
   const onPageClick = (e: React.MouseEvent<HTMLDivElement>, pageIndex: number) => {
     if (tool === "select") return;
@@ -1134,6 +1302,78 @@ export default function PdfEditor() {
             Clique em qualquer texto do PDF para editá-lo (cobre o original e redesenha).
             Use "Texto" para inserir texto novo. Tudo no navegador — nada é enviado.
           </p>
+
+          <Card className="p-3 space-y-2">
+            <Label className="text-xs uppercase tracking-wide text-muted-foreground">
+              Modo de extração
+            </Label>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setExtractionMode("pdfjs")}
+                className={`flex-1 text-xs px-2 py-1.5 rounded border ${
+                  extractionMode === "pdfjs"
+                    ? "bg-primary text-primary-foreground border-primary"
+                    : "bg-background border-border"
+                }`}
+              >
+                pdf.js (no navegador)
+              </button>
+              <button
+                type="button"
+                onClick={() => setExtractionMode("docling")}
+                className={`flex-1 text-xs px-2 py-1.5 rounded border ${
+                  extractionMode === "docling"
+                    ? "bg-primary text-primary-foreground border-primary"
+                    : "bg-background border-border"
+                }`}
+              >
+                Docling (backend Python)
+              </button>
+            </div>
+            {extractionMode === "docling" && (
+              <>
+                <div className="space-y-1">
+                  <Label className="text-[11px] text-muted-foreground">
+                    URL do backend Docling
+                  </Label>
+                  <input
+                    type="url"
+                    placeholder="https://your-space.hf.space"
+                    value={doclingUrl}
+                    onChange={(e) => setDoclingUrl(e.target.value)}
+                    className="w-full text-xs px-2 py-1.5 rounded border border-border bg-background"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void runDoclingExtraction()}
+                  disabled={doclingStatus === "loading" || !pdfBytes}
+                  className="w-full text-xs px-2 py-1.5 rounded bg-primary text-primary-foreground disabled:opacity-50"
+                >
+                  {doclingStatus === "loading" ? "Extraindo…" : "Extrair com Docling"}
+                </button>
+                {doclingMessage && (
+                  <p
+                    className={`text-[11px] leading-relaxed ${
+                      doclingStatus === "error"
+                        ? "text-destructive"
+                        : doclingStatus === "success"
+                          ? "text-emerald-600"
+                          : "text-muted-foreground"
+                    }`}
+                  >
+                    {doclingMessage}
+                  </p>
+                )}
+                <p className="text-[10px] text-muted-foreground leading-relaxed">
+                  Docling extrai fonte, negrito e itálico reais por span e os
+                  aplica antes do download. Veja <code>docling-backend/</code> no
+                  projeto para o código pronto para Hugging Face Spaces.
+                </p>
+              </>
+            )}
+          </Card>
 
           {(textItems.length > 0 || ocrItems.length > 0) && (
             <Card className="p-3 space-y-2">
