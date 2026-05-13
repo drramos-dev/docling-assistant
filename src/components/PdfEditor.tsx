@@ -901,13 +901,15 @@ export default function PdfEditor() {
                     />
                     {/* Editable existing text layer */}
                     {showEditLayer &&
-                      textItems
+              allTextItems
                         .filter((t) => t.page === pageNum)
                         .slice()
                         .sort((a, b) => b.width * b.height - a.width * a.height)
                         .map((t) => {
                           const isEdited = t.current !== t.original;
                           const isEditing = editingItemId === t.id;
+                  const rot = t.rotationDeg;
+                  const hasRot = Math.abs(rot) > 0.5;
                           return (
                             <div
                               key={t.id}
@@ -918,15 +920,18 @@ export default function PdfEditor() {
                               }}
                               style={{
                                 position: "absolute",
-                                left: t.x,
-                                top: t.y,
+                        // For native items (x,y,height) describe top-left of the un-rotated
+                        // glyph box whose bottom-left sits on the baseline anchor (t[4],t[5]).
+                        // To make the click target line up at any rotation/scale, anchor at
+                        // the baseline point and rotate around bottom-left.
+                        left: hasRot ? t.x : t.x,
+                        top: hasRot ? t.y + t.height : t.y,
                                 width: t.width,
                                 height: t.height,
-                                transform:
-                                  Math.abs(t.rotationDeg) > 0.5
-                                    ? `rotate(${t.rotationDeg}deg)`
-                                    : undefined,
-                                transformOrigin: "top left",
+                        transform: hasRot
+                          ? `translateY(-100%) rotate(${rot}deg)`
+                          : undefined,
+                        transformOrigin: hasRot ? "0 100%" : "top left",
                                 cursor: tool === "select" ? "text" : "default",
                                 background: isEditing
                                   ? "rgba(255,255,255,1)"
@@ -945,13 +950,16 @@ export default function PdfEditor() {
                                 <input
                                   autoFocus
                                   value={t.current}
-                                  onChange={(e) =>
-                                    setTextItems((arr) =>
-                                      arr.map((x) =>
-                                        x.id === t.id ? { ...x, current: e.target.value } : x
-                                      )
-                                    )
-                                  }
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            if (t.source === "ocr") {
+                              setOcrEdits((m) => ({ ...m, [t.id]: v }));
+                            } else {
+                              setTextItems((arr) =>
+                                arr.map((x) => (x.id === t.id ? { ...x, current: v } : x)),
+                              );
+                            }
+                          }}
                                   onBlur={() => setEditingItemId(null)}
                                   onKeyDown={(e) => {
                                     if (e.key === "Enter" || e.key === "Escape")
