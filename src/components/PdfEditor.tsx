@@ -1535,53 +1535,7 @@ export default function PdfEditor() {
             </div>
           </Card>
 
-          <Card className="p-3 space-y-3">
-            <Label className="text-xs uppercase tracking-wide text-muted-foreground">
-              Estilo do texto
-            </Label>
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span>Tamanho</span>
-                <span className="text-muted-foreground">{textSize}px</span>
-              </div>
-              <Slider
-                value={[textSize]}
-                min={8}
-                max={48}
-                step={1}
-                onValueChange={(v) => {
-                  setTextSize(v[0]);
-                  if (selectedId) {
-                    setAnnotations((a) =>
-                      a.map((x) =>
-                        x.id === selectedId && x.kind === "text" ? { ...x, fontSize: v[0] } : x
-                      )
-                    );
-                  }
-                }}
-              />
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs">Cor</span>
-              <input
-                type="color"
-                value={textColor}
-                onChange={(e) => {
-                  setTextColor(e.target.value);
-                  if (selectedId) {
-                    setAnnotations((a) =>
-                      a.map((x) =>
-                        x.id === selectedId && x.kind === "text"
-                          ? { ...x, color: e.target.value }
-                          : x
-                      )
-                    );
-                  }
-                }}
-                className="h-8 w-12 rounded border cursor-pointer bg-transparent"
-              />
-            </div>
-          </Card>
+          {/* Controles de tamanho/cor removidos: edição preserva exatamente o estilo original do PDF. */}
 
           {selectedId && (
             <Card className="p-3">
