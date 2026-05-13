@@ -1086,6 +1086,26 @@ export default function PdfEditor() {
           usedFont = "original";
           report.customFontUsed++;
         } else if (forceOriginalFont && meta?.cssFamily && typeof document !== "undefined") {
+          const rad = (angle * Math.PI) / 180;
+          const cos = Math.cos(rad);
+          const sin = Math.sin(rad);
+          const ascent = it.pdfFontSize * 0.85;
+          const descent = it.pdfFontSize * 0.32;
+          const k = replaceMode ? 1.6 : 1;
+          const padAlong = Math.max(0.8, it.pdfFontSize * 0.16 * k);
+          const padTop = Math.max(0.8, it.pdfFontSize * 0.18 * k);
+          const padBottom = Math.max(0.8, it.pdfFontSize * 0.12 * k);
+          const localX = -padAlong;
+          const localY = -(descent + padBottom);
+          page.drawRectangle({
+            x: it.pdfX + localX * cos - localY * sin,
+            y: it.pdfBaselineY + localX * sin + localY * cos,
+            width: it.pdfWidth + padAlong * 2,
+            height: ascent + descent + padTop + padBottom,
+            color: rgb(1, 1, 1),
+            borderWidth: 0,
+            rotate: degrees(angle),
+          });
           const drawColor = it.color || "#000000";
           const { fontFamily, isBold: previewBold, isItalic: previewItalic } = getItemFontStyle(it, meta);
           const raster = makeTextImage(
