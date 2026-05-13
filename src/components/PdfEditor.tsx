@@ -156,7 +156,7 @@ function stdFontCssFamily(font: StandardFonts) {
 }
 
 function getItemFontStyle(t: TextItem, meta?: FontMeta) {
-  const inferred = pickStdFont(t.fontName, meta);
+  const inferred = pickStdFont(meta?.name || t.fontName, meta);
   const isBold = meta?.bold ?? /Bold/i.test(String(inferred));
   const isItalic = meta?.italic ?? /Italic|Oblique/i.test(String(inferred));
   const fallbackFamily = stdFontCssFamily(inferred);
@@ -218,6 +218,41 @@ function getPreviewFitScale(t: TextItem, family?: string, bold?: boolean, italic
   const measured = measureTextWidth(t.current, t.height, family, bold, italic);
   if (measured <= 0) return 1;
   return Math.min(1, t.width / measured);
+}
+
+function makeTextImage(
+  text: string,
+  fontSize: number,
+  maxWidth: number,
+  fontFamily: string,
+  bold: boolean,
+  italic: boolean,
+  color: string,
+) {
+  const scale = 4;
+  const pad = Math.max(0.5, fontSize * 0.08);
+  const font = `${italic ? "italic " : ""}${bold ? "700 " : "400 "}${fontSize}px ${fontFamily}`;
+  const measure = document.createElement("canvas").getContext("2d")!;
+  measure.font = font;
+  const metrics = measure.measureText(text);
+  const measuredWidth = Math.max(1, metrics.width);
+  const fit = measuredWidth > maxWidth ? maxWidth / measuredWidth : 1;
+  const ascent = metrics.actualBoundingBoxAscent || fontSize * 0.85;
+  const descent = metrics.actualBoundingBoxDescent || fontSize * 0.25;
+  const width = Math.max(1, Math.min(maxWidth, measuredWidth * fit) + pad * 2);
+  const height = Math.max(1, ascent + descent + pad * 2);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(width * scale);
+  canvas.height = Math.ceil(height * scale);
+  const ctx = canvas.getContext("2d")!;
+  ctx.scale(scale, scale);
+  ctx.font = font;
+  ctx.fillStyle = color;
+  ctx.textBaseline = "alphabetic";
+  ctx.translate(pad, pad + ascent);
+  ctx.scale(fit, 1);
+  ctx.fillText(text, 0, 0);
+  return { dataUrl: canvas.toDataURL("image/png"), width, height, baselineOffset: pad + ascent, leftPad: pad };
 }
 
 function buildOcrItem(
