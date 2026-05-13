@@ -619,14 +619,15 @@ export default function PdfEditor() {
         const cos = Math.cos(rad);
         const sin = Math.sin(rad);
         const ascent = it.pdfFontSize * 0.85;
-        const descent = it.pdfFontSize * 0.25;
-        const w = it.pdfWidth + it.pdfFontSize * 0.2;
-        const h = ascent + descent;
-        // Whitebox bottom-left in PDF space (rotated rectangle starts at this anchor)
-        // We want it to start at (pdfX - small pad along baseline, pdfBaselineY - descent perpendicular)
-        const padAlong = it.pdfFontSize * 0.1;
-        const ox = it.pdfX - padAlong * cos - -descent * sin;
-        const oy = it.pdfBaselineY - padAlong * sin - descent * cos;
+        const descent = it.pdfFontSize * 0.32;
+        const padAlong = Math.max(0.8, it.pdfFontSize * 0.16);
+        const padTop = Math.max(0.8, it.pdfFontSize * 0.12);
+        const w = it.pdfWidth + padAlong * 2;
+        const h = ascent + descent + padTop;
+        const localX = -padAlong;
+        const localY = -(descent + padTop * 0.35);
+        const ox = it.pdfX + localX * cos - localY * sin;
+        const oy = it.pdfBaselineY + localX * sin + localY * cos;
         page.drawRectangle({
           x: ox,
           y: oy,
