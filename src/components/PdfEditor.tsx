@@ -129,6 +129,48 @@ function pickStdFont(fontName?: string): StandardFonts {
   return StandardFonts.Helvetica;
 }
 
+function buildOcrItem(
+  id: string,
+  page: number,
+  text: string,
+  confidence: number,
+  ocrX: number,
+  ocrY: number,
+  ocrW: number,
+  ocrH: number,
+  pageHeightPdf: number,
+  ocrToDisplay: number,
+  ocrToPdf: number,
+  edits: Record<string, string>,
+): TextItem {
+  const dispX = ocrX * ocrToDisplay;
+  const dispY = ocrY * ocrToDisplay;
+  const dispW = ocrW * ocrToDisplay;
+  const dispH = ocrH * ocrToDisplay;
+  const pdfX = ocrX * ocrToPdf;
+  const pdfBaselineY = pageHeightPdf - (ocrY + ocrH) * ocrToPdf;
+  const pdfWidth = ocrW * ocrToPdf;
+  const pdfFontSize = ocrH * ocrToPdf * 0.9;
+  return {
+    id,
+    page,
+    x: dispX,
+    y: dispY,
+    width: dispW,
+    height: dispH,
+    rotationDeg: 0,
+    pdfX,
+    pdfBaselineY,
+    pdfWidth,
+    pdfFontSize,
+    pdfRotationDeg: 0,
+    source: "ocr",
+    original: text,
+    current: edits[id] ?? text,
+    confidence,
+  };
+}
+
 export default function PdfEditor() {
   const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
   const [fileName, setFileName] = useState<string>("");
