@@ -737,6 +737,7 @@ export default function PdfEditor() {
                 if (ni >= 0) {
                   const synthId = `docling::${segIdx}`;
                   const styleId = next[ni].pdfjsFontId || synthId;
+                  next[ni].pdfjsFontId = styleId;
                   if (seg.font_name) next[ni].fontName = seg.font_name;
                   newMeta[styleId] = {
                     ...(fontMeta[styleId] ?? {}),
@@ -771,7 +772,7 @@ export default function PdfEditor() {
         toast.error("Falha ao chamar Docling — veja o card de extração");
       }
     },
-    [doclingUrl, pdfBytes, fileName, pages],
+    [doclingUrl, pdfBytes, fileName, pages, fontMeta],
   );
 
   const onPageClick = (e: React.MouseEvent<HTMLDivElement>, pageIndex: number) => {
