@@ -46,6 +46,23 @@ type SignatureAnnotation = {
 
 type Annotation = TextAnnotation | SignatureAnnotation;
 
+type TextItem = {
+  id: string;
+  page: number;
+  // canvas-space (render) for the overlay
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  // pdf-space for export
+  pdfX: number;
+  pdfBaselineY: number;
+  pdfWidth: number;
+  pdfFontSize: number;
+  original: string;
+  current: string;
+};
+
 const RENDER_SCALE = 1.5;
 
 function uid() {
@@ -68,6 +85,9 @@ export default function PdfEditor() {
   const [textSize, setTextSize] = useState(16);
   const [textColor, setTextColor] = useState("#111111");
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [textItems, setTextItems] = useState<TextItem[]>([]);
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [showEditLayer, setShowEditLayer] = useState(true);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRefs = useRef<Map<number, HTMLCanvasElement>>(new Map());
@@ -86,11 +106,46 @@ export default function PdfEditor() {
       const pdf = await pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
       pdfDocRef.current = pdf;
       const dims: { width: number; height: number }[] = [];
+      const items: TextItem[] = [];
       for (let i = 1; i <= pdf.numPages; i++) {
         const page = await pdf.getPage(i);
         const viewport = page.getViewport({ scale: RENDER_SCALE });
         dims.push({ width: viewport.width, height: viewport.height });
+        const tc = await page.getTextContent();
+        for (const raw of tc.items as Array<{
+          str: string;
+          transform: number[];
+          width: number;
+          height: number;
+        }>) {
+          if (!raw.str || !raw.str.trim()) continue;
+          // canvas-space transform
+          const t = pdfjsLib.Util.transform(viewport.transform, raw.transform);
+          const fontH = Math.hypot(t[2], t[3]);
+          const widthCanvas = raw.width * RENDER_SCALE;
+          const x = t[4];
+          const baselineY = t[5];
+          const topY = baselineY - fontH;
+          // pdf-space (unscaled)
+          const tp = raw.transform;
+          const pdfFontSize = Math.hypot(tp[2], tp[3]);
+          items.push({
+            id: uid(),
+            page: i,
+            x,
+            y: topY,
+            width: widthCanvas,
+            height: fontH,
+            pdfX: tp[4],
+            pdfBaselineY: tp[5],
+            pdfWidth: raw.width,
+            pdfFontSize,
+            original: raw.str,
+            current: raw.str,
+          });
+        }
       }
+      setTextItems(items);
       setPages(dims);
     } catch (err) {
       console.error("PDF load error:", err);
@@ -131,6 +186,8 @@ export default function PdfEditor() {
     setFileName(file.name);
     setAnnotations([]);
     setSelectedId(null);
+    setTextItems([]);
+    setEditingItemId(null);
     await loadPdf(buf);
     toast.success("PDF carregado");
   };
