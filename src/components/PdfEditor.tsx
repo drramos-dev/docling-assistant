@@ -1749,6 +1749,34 @@ export default function PdfEditor() {
                   className="size-4"
                 />
               </div>
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className="text-xs"
+                  title="Calcula padX/padTop/padBottom do whiteout a partir das métricas do pdf.js + fator por fonte para sempre cobrir o texto original."
+                >
+                  Cobertura automática
+                </span>
+                <input
+                  type="checkbox"
+                  checked={autoCoverage}
+                  onChange={(e) => setAutoCoverage(e.target.checked)}
+                  className="size-4"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className="text-xs"
+                  title="Destaca em vermelho os trechos onde o whiteout é menor que o glyph medido."
+                >
+                  Verificar cobertura
+                </span>
+                <input
+                  type="checkbox"
+                  checked={showCoverageCheck}
+                  onChange={(e) => setShowCoverageCheck(e.target.checked)}
+                  className="size-4"
+                />
+              </div>
             </Card>
           )}
 
