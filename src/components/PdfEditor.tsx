@@ -379,6 +379,7 @@ export default function PdfEditor() {
 
   const pdfDocRef = useRef<PdfDocumentProxy | null>(null);
   const fontDataRef = useRef<Map<string, Uint8Array>>(new Map());
+  const loadedFontFacesRef = useRef<Set<string>>(new Set());
   const [fontMeta, setFontMeta] = useState<Record<string, FontMeta>>({});
 
   const loadPdf = useCallback(async (bytes: Uint8Array) => {
@@ -492,15 +493,18 @@ export default function PdfEditor() {
                 if (typeof FontFace !== "undefined" && "fonts" in document) {
                   const loadedName = safeFontFamilyId(id);
                   cssFamily = loadedName;
-                  try {
-                    const face = new FontFace(loadedName, bytes, {
-                      weight: f?.bold || f?.black ? "700" : "400",
-                      style: f?.italic ? "italic" : "normal",
-                    });
-                    await face.load();
-                    document.fonts.add(face);
-                  } catch {
-                    cssFamily = undefined;
+                  if (!loadedFontFacesRef.current.has(loadedName)) {
+                    try {
+                      const face = new FontFace(loadedName, bytes, {
+                        weight: f?.bold || f?.black ? "700" : "400",
+                        style: f?.italic ? "italic" : "normal",
+                      });
+                      await face.load();
+                      document.fonts.add(face);
+                      loadedFontFacesRef.current.add(loadedName);
+                    } catch {
+                      cssFamily = undefined;
+                    }
                   }
                 }
               }
