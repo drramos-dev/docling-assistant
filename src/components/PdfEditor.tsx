@@ -79,9 +79,23 @@ type TextItem = {
   source: "native" | "ocr";
   original: string;
   current: string;
+  confidence?: number;
+};
+
+type OcrWord = {
+  page: number;
+  text: string;
+  confidence: number;
+  // OCR canvas-space bbox (at OCR_SCALE)
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  pageHeightPdf: number;
 };
 
 const RENDER_SCALE = 1.5;
+const OCR_SCALE = RENDER_SCALE * 1.3;
 
 function uid() {
   return Math.random().toString(36).slice(2, 10);
@@ -130,6 +144,10 @@ export default function PdfEditor() {
   const [showEditLayer, setShowEditLayer] = useState(true);
   const [ocrRunning, setOcrRunning] = useState(false);
   const [ocrProgress, setOcrProgress] = useState(0);
+  const [ocrWords, setOcrWords] = useState<OcrWord[]>([]);
+  const [ocrMinConfidence, setOcrMinConfidence] = useState(60);
+  const [groupOcrLines, setGroupOcrLines] = useState(true);
+  const [ocrEdits, setOcrEdits] = useState<Record<string, string>>({});
 
   const runOcr = useCallback(async () => {
     const pdf = pdfDocRef.current;
@@ -143,59 +161,36 @@ export default function PdfEditor() {
           if (m.status === "recognizing text") setOcrProgress(m.progress);
         },
       });
-      const newItems: TextItem[] = [];
+      const collected: OcrWord[] = [];
       for (let i = 1; i <= pdf.numPages; i++) {
         const page = await pdf.getPage(i);
-        const viewport = page.getViewport({ scale: RENDER_SCALE * 1.3 }); // higher res for OCR
+        const viewport = page.getViewport({ scale: OCR_SCALE }); // higher res for OCR
         const canvas = document.createElement("canvas");
         canvas.width = viewport.width;
         canvas.height = viewport.height;
         const ctx = canvas.getContext("2d")!;
         await page.render({ canvasContext: ctx, viewport, canvas }).promise;
         const { data } = await worker.recognize(canvas);
-        const ocrScale = RENDER_SCALE / (RENDER_SCALE * 1.3); // back to display scale
-        const pdfScale = 1 / (RENDER_SCALE * 1.3); // OCR canvas px → pdf user space
-        const words = (data as { words?: Array<{ text: string; bbox: { x0: number; y0: number; x1: number; y1: number } }> }).words || [];
+        const pageHeightPdf = page.getViewport({ scale: 1 }).height;
+        const words = (data as { words?: Array<{ text: string; confidence?: number; bbox: { x0: number; y0: number; x1: number; y1: number } }> }).words || [];
         for (const w of words) {
           if (!w.text || !w.text.trim()) continue;
-          const bw = w.bbox.x1 - w.bbox.x0;
-          const bh = w.bbox.y1 - w.bbox.y0;
-          const dispX = w.bbox.x0 * ocrScale;
-          const dispY = w.bbox.y0 * ocrScale;
-          const dispW = bw * ocrScale;
-          const dispH = bh * ocrScale;
-          // pdf-space: y is bottom-up, height of page in pdf units
-          const pageH = page.getViewport({ scale: 1 }).height;
-          const pdfX = w.bbox.x0 * pdfScale;
-          const pdfBaselineY = pageH - w.bbox.y1 * pdfScale; // baseline ~ bottom of bbox
-          const pdfWidth = bw * pdfScale;
-          const pdfFontSize = bh * pdfScale * 0.9;
-          newItems.push({
-            id: uid(),
+          collected.push({
             page: i,
-            x: dispX,
-            y: dispY,
-            width: dispW,
-            height: dispH,
-            rotationDeg: 0,
-            pdfX,
-            pdfBaselineY,
-            pdfWidth,
-            pdfFontSize,
-            pdfRotationDeg: 0,
-            source: "ocr",
-            original: w.text,
-            current: w.text,
+            text: w.text,
+            confidence: typeof w.confidence === "number" ? w.confidence : 100,
+            x0: w.bbox.x0,
+            y0: w.bbox.y0,
+            x1: w.bbox.x1,
+            y1: w.bbox.y1,
+            pageHeightPdf,
           });
         }
       }
       await worker.terminate();
-      setTextItems((prev) => {
-        // Drop previous OCR items, keep native ones
-        const native = prev.filter((p) => p.source === "native");
-        return [...native, ...newItems];
-      });
-      toast.success(`OCR concluído: ${newItems.length} palavras detectadas`);
+      setOcrWords(collected);
+      setOcrEdits({});
+      toast.success(`OCR concluído: ${collected.length} palavras detectadas`);
     } catch (err) {
       console.error(err);
       toast.error("Falha ao executar OCR");
@@ -316,6 +311,8 @@ export default function PdfEditor() {
     setSelectedId(null);
     setTextItems([]);
     setEditingItemId(null);
+    setOcrWords([]);
+    setOcrEdits({});
     await loadPdf(buf);
     toast.success("PDF carregado");
   };
@@ -386,6 +383,61 @@ export default function PdfEditor() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [selectedId, editingId, deleteSelected]);
+
+  // Derive OCR text items from raw words, applying confidence filter and optional line grouping.
+  const ocrItems: TextItem[] = (() => {
+    const ocrToDisplay = RENDER_SCALE / OCR_SCALE;
+    const ocrToPdf = 1 / OCR_SCALE;
+    const filtered = ocrWords.filter((w) => w.confidence >= ocrMinConfidence);
+    const out: TextItem[] = [];
+    const byPage = new Map<number, OcrWord[]>();
+    for (const w of filtered) {
+      const arr = byPage.get(w.page) || [];
+      arr.push(w);
+      byPage.set(w.page, arr);
+    }
+    for (const [pageNum, words] of byPage) {
+      if (!groupOcrLines) {
+        for (const w of words) {
+          const id = `ocr-w-${pageNum}-${Math.round(w.x0)}-${Math.round(w.y0)}`;
+          const bw = w.x1 - w.x0;
+          const bh = w.y1 - w.y0;
+          out.push(buildOcrItem(id, pageNum, w.text, w.confidence, w.x0, w.y0, bw, bh, w.pageHeightPdf, ocrToDisplay, ocrToPdf, ocrEdits));
+        }
+        continue;
+      }
+      // Group into lines
+      const sorted = [...words].sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
+      const avgH = sorted.reduce((s, w) => s + (w.y1 - w.y0), 0) / Math.max(1, sorted.length);
+      const tol = avgH * 0.5;
+      type Line = { words: OcrWord[]; midY: number };
+      const lines: Line[] = [];
+      for (const w of sorted) {
+        const mid = (w.y0 + w.y1) / 2;
+        const line = lines.find((l) => Math.abs(l.midY - mid) <= tol);
+        if (line) {
+          line.words.push(w);
+          line.midY = (line.midY * (line.words.length - 1) + mid) / line.words.length;
+        } else {
+          lines.push({ words: [w], midY: mid });
+        }
+      }
+      for (const line of lines) {
+        const ws = line.words.sort((a, b) => a.x0 - b.x0);
+        const x0 = Math.min(...ws.map((w) => w.x0));
+        const y0 = Math.min(...ws.map((w) => w.y0));
+        const x1 = Math.max(...ws.map((w) => w.x1));
+        const y1 = Math.max(...ws.map((w) => w.y1));
+        const text = ws.map((w) => w.text).join(" ");
+        const conf = ws.reduce((s, w) => s + w.confidence, 0) / ws.length;
+        const id = `ocr-l-${pageNum}-${Math.round(y0)}-${Math.round(x0)}`;
+        out.push(buildOcrItem(id, pageNum, text, conf, x0, y0, x1 - x0, y1 - y0, ws[0].pageHeightPdf, ocrToDisplay, ocrToPdf, ocrEdits));
+      }
+    }
+    return out;
+  })();
+
+  const allTextItems: TextItem[] = [...textItems, ...ocrItems];
 
   // Signature pad handlers
   const sigStart = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -478,7 +530,7 @@ export default function PdfEditor() {
       const docPages = doc.getPages();
 
       // 1. Apply edited existing text: whiteout + redraw (rotation-aware)
-      for (const it of textItems) {
+      for (const it of allTextItems) {
         if (it.current === it.original) continue;
         const page = docPages[it.page - 1];
         if (!page) continue;
