@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as pdfjsLib from "pdfjs-dist";
 // Bundle the worker as a Web Worker so the URL is always correct
 import PdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?worker";
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { PDFDocument, StandardFonts, rgb, degrees, type PDFFont } from "pdf-lib";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
@@ -15,6 +15,8 @@ import {
   Download,
   FileText,
   MousePointer2,
+  ScanText,
+  Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -54,11 +56,15 @@ type TextItem = {
   y: number;
   width: number;
   height: number;
+  rotationDeg: number; // canvas-space rotation
   // pdf-space for export
   pdfX: number;
   pdfBaselineY: number;
   pdfWidth: number;
   pdfFontSize: number;
+  pdfRotationDeg: number;
+  fontName?: string;
+  source: "native" | "ocr";
   original: string;
   current: string;
 };
@@ -75,6 +81,28 @@ function hexToRgb(hex: string) {
   return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 };
 }
 
+function pickStdFont(fontName?: string): StandardFonts {
+  const n = (fontName || "").toLowerCase();
+  const isBold = /bold|black|heavy|semibold/.test(n);
+  const isItalic = /italic|oblique/.test(n);
+  if (/times|serif|roman|georgia/.test(n)) {
+    if (isBold && isItalic) return StandardFonts.TimesRomanBoldItalic;
+    if (isBold) return StandardFonts.TimesRomanBold;
+    if (isItalic) return StandardFonts.TimesRomanItalic;
+    return StandardFonts.TimesRoman;
+  }
+  if (/mono|courier|consolas|menlo/.test(n)) {
+    if (isBold && isItalic) return StandardFonts.CourierBoldOblique;
+    if (isBold) return StandardFonts.CourierBold;
+    if (isItalic) return StandardFonts.CourierOblique;
+    return StandardFonts.Courier;
+  }
+  if (isBold && isItalic) return StandardFonts.HelveticaBoldOblique;
+  if (isBold) return StandardFonts.HelveticaBold;
+  if (isItalic) return StandardFonts.HelveticaOblique;
+  return StandardFonts.Helvetica;
+}
+
 export default function PdfEditor() {
   const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
   const [fileName, setFileName] = useState<string>("");
@@ -88,6 +116,82 @@ export default function PdfEditor() {
   const [textItems, setTextItems] = useState<TextItem[]>([]);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [showEditLayer, setShowEditLayer] = useState(true);
+  const [ocrRunning, setOcrRunning] = useState(false);
+  const [ocrProgress, setOcrProgress] = useState(0);
+
+  const runOcr = useCallback(async () => {
+    const pdf = pdfDocRef.current;
+    if (!pdf) return;
+    setOcrRunning(true);
+    setOcrProgress(0);
+    try {
+      const Tesseract = await import("tesseract.js");
+      const worker = await Tesseract.createWorker(["por", "eng"], 1, {
+        logger: (m: { status: string; progress: number }) => {
+          if (m.status === "recognizing text") setOcrProgress(m.progress);
+        },
+      });
+      const newItems: TextItem[] = [];
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i);
+        const viewport = page.getViewport({ scale: RENDER_SCALE * 1.3 }); // higher res for OCR
+        const canvas = document.createElement("canvas");
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        const ctx = canvas.getContext("2d")!;
+        await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+        const { data } = await worker.recognize(canvas);
+        const ocrScale = RENDER_SCALE / (RENDER_SCALE * 1.3); // back to display scale
+        const pdfScale = 1 / (RENDER_SCALE * 1.3); // OCR canvas px → pdf user space
+        const words = (data as { words?: Array<{ text: string; bbox: { x0: number; y0: number; x1: number; y1: number } }> }).words || [];
+        for (const w of words) {
+          if (!w.text || !w.text.trim()) continue;
+          const bw = w.bbox.x1 - w.bbox.x0;
+          const bh = w.bbox.y1 - w.bbox.y0;
+          const dispX = w.bbox.x0 * ocrScale;
+          const dispY = w.bbox.y0 * ocrScale;
+          const dispW = bw * ocrScale;
+          const dispH = bh * ocrScale;
+          // pdf-space: y is bottom-up, height of page in pdf units
+          const pageH = page.getViewport({ scale: 1 }).height;
+          const pdfX = w.bbox.x0 * pdfScale;
+          const pdfBaselineY = pageH - w.bbox.y1 * pdfScale; // baseline ~ bottom of bbox
+          const pdfWidth = bw * pdfScale;
+          const pdfFontSize = bh * pdfScale * 0.9;
+          newItems.push({
+            id: uid(),
+            page: i,
+            x: dispX,
+            y: dispY,
+            width: dispW,
+            height: dispH,
+            rotationDeg: 0,
+            pdfX,
+            pdfBaselineY,
+            pdfWidth,
+            pdfFontSize,
+            pdfRotationDeg: 0,
+            source: "ocr",
+            original: w.text,
+            current: w.text,
+          });
+        }
+      }
+      await worker.terminate();
+      setTextItems((prev) => {
+        // Drop previous OCR items, keep native ones
+        const native = prev.filter((p) => p.source === "native");
+        return [...native, ...newItems];
+      });
+      toast.success(`OCR concluído: ${newItems.length} palavras detectadas`);
+    } catch (err) {
+      console.error(err);
+      toast.error("Falha ao executar OCR");
+    } finally {
+      setOcrRunning(false);
+      setOcrProgress(0);
+    }
+  }, []);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRefs = useRef<Map<number, HTMLCanvasElement>>(new Map());
@@ -117,6 +221,7 @@ export default function PdfEditor() {
           transform: number[];
           width: number;
           height: number;
+          fontName?: string;
         }>) {
           if (!raw.str || !raw.str.trim()) continue;
           // canvas-space transform
@@ -126,9 +231,15 @@ export default function PdfEditor() {
           const x = t[4];
           const baselineY = t[5];
           const topY = baselineY - fontH;
+          const rotationDeg = (Math.atan2(t[1], t[0]) * 180) / Math.PI;
           // pdf-space (unscaled)
           const tp = raw.transform;
           const pdfFontSize = Math.hypot(tp[2], tp[3]);
+          const pdfRotationDeg = (Math.atan2(tp[1], tp[0]) * 180) / Math.PI;
+          // pdf.js fontName lookup (font dict on page)
+          const fontStyle = (
+            (tc.styles as Record<string, { fontFamily?: string }>) || {}
+          )[(raw as { fontName?: string }).fontName || ""];
           items.push({
             id: uid(),
             page: i,
@@ -136,10 +247,14 @@ export default function PdfEditor() {
             y: topY,
             width: widthCanvas,
             height: fontH,
+            rotationDeg,
             pdfX: tp[4],
             pdfBaselineY: tp[5],
             pdfWidth: raw.width,
             pdfFontSize,
+            pdfRotationDeg,
+            fontName: fontStyle?.fontFamily,
+            source: "native",
             original: raw.str,
             current: raw.str,
           });
@@ -337,30 +452,62 @@ export default function PdfEditor() {
     try {
       const doc = await PDFDocument.load(pdfBytes);
       const helv = await doc.embedFont(StandardFonts.Helvetica);
+      const fontCache = new Map<StandardFonts, PDFFont>();
+      fontCache.set(StandardFonts.Helvetica, helv);
+      const getFont = async (name: StandardFonts) => {
+        let f = fontCache.get(name);
+        if (!f) {
+          f = await doc.embedFont(name);
+          fontCache.set(name, f);
+        }
+        return f;
+      };
       const docPages = doc.getPages();
 
-      // 1. Apply edited existing text: whiteout + redraw
+      // 1. Apply edited existing text: whiteout + redraw (rotation-aware)
       for (const it of textItems) {
         if (it.current === it.original) continue;
         const page = docPages[it.page - 1];
         if (!page) continue;
-        // Cover original text with white rectangle (slightly padded)
-        const pad = it.pdfFontSize * 0.15;
+        const stdFont = pickStdFont(it.fontName);
+        const font = await getFont(stdFont);
+        const angle = it.pdfRotationDeg;
+        const rad = (angle * Math.PI) / 180;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        const ascent = it.pdfFontSize * 0.85;
+        const descent = it.pdfFontSize * 0.25;
+        const w = it.pdfWidth + it.pdfFontSize * 0.2;
+        const h = ascent + descent;
+        // Whitebox bottom-left in PDF space (rotated rectangle starts at this anchor)
+        // We want it to start at (pdfX - small pad along baseline, pdfBaselineY - descent perpendicular)
+        const padAlong = it.pdfFontSize * 0.1;
+        const ox = it.pdfX - padAlong * cos - -descent * sin;
+        const oy = it.pdfBaselineY - padAlong * sin - descent * cos;
         page.drawRectangle({
-          x: it.pdfX - pad,
-          y: it.pdfBaselineY - it.pdfFontSize * 0.25,
-          width: it.pdfWidth + pad * 2,
-          height: it.pdfFontSize * 1.2,
+          x: ox,
+          y: oy,
+          width: w,
+          height: h,
           color: rgb(1, 1, 1),
           borderWidth: 0,
+          rotate: degrees(angle),
         });
-        // Draw new text at same baseline / size
+        // Draw new text — for OCR items, scale font to fit original width
+        let drawSize = it.pdfFontSize;
+        if (it.source === "ocr" && it.current.length > 0) {
+          const measured = font.widthOfTextAtSize(it.current, drawSize);
+          if (measured > it.pdfWidth && measured > 0) {
+            drawSize = drawSize * (it.pdfWidth / measured);
+          }
+        }
         page.drawText(it.current, {
           x: it.pdfX,
           y: it.pdfBaselineY,
-          size: it.pdfFontSize,
-          font: helv,
+          size: drawSize,
+          font,
           color: rgb(0, 0, 0),
+          rotate: degrees(angle),
         });
       }
 
@@ -557,7 +704,9 @@ export default function PdfEditor() {
                 Texto detectado
               </Label>
               <p className="text-[11px] text-muted-foreground">
-                {textItems.length} trechos · {textItems.filter((t) => t.current !== t.original).length} editado(s)
+                {textItems.filter((t) => t.source === "native").length} nativos ·{" "}
+                {textItems.filter((t) => t.source === "ocr").length} OCR ·{" "}
+                {textItems.filter((t) => t.current !== t.original).length} editado(s)
               </p>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs">Mostrar áreas</span>
@@ -568,6 +717,37 @@ export default function PdfEditor() {
                   className="size-4"
                 />
               </div>
+            </Card>
+          )}
+
+          {pdfBytes && (
+            <Card className="p-3 space-y-2">
+              <Label className="text-xs uppercase tracking-wide text-muted-foreground">
+                PDFs escaneados
+              </Label>
+              <p className="text-[11px] text-muted-foreground leading-relaxed">
+                Se o texto não foi detectado, rode OCR para reconhecer palavras
+                de imagens (português + inglês).
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full"
+                disabled={ocrRunning}
+                onClick={runOcr}
+              >
+                {ocrRunning ? (
+                  <>
+                    <Loader2 className="size-4 mr-1.5 animate-spin" />
+                    {Math.round(ocrProgress * 100)}%
+                  </>
+                ) : (
+                  <>
+                    <ScanText className="size-4 mr-1.5" />
+                    Executar OCR
+                  </>
+                )}
+              </Button>
             </Card>
           )}
         </aside>
@@ -616,6 +796,8 @@ export default function PdfEditor() {
                     {showEditLayer &&
                       textItems
                         .filter((t) => t.page === pageNum)
+                        .slice()
+                        .sort((a, b) => b.width * b.height - a.width * a.height)
                         .map((t) => {
                           const isEdited = t.current !== t.original;
                           const isEditing = editingItemId === t.id;
@@ -631,13 +813,20 @@ export default function PdfEditor() {
                                 position: "absolute",
                                 left: t.x,
                                 top: t.y,
-                                width: Math.max(t.width, t.height * 2),
-                                height: t.height * 1.2,
+                                width: t.width,
+                                height: t.height,
+                                transform:
+                                  Math.abs(t.rotationDeg) > 0.5
+                                    ? `rotate(${t.rotationDeg}deg)`
+                                    : undefined,
+                                transformOrigin: "top left",
                                 cursor: tool === "select" ? "text" : "default",
                                 background: isEditing
                                   ? "rgba(255,255,255,1)"
                                   : isEdited
                                   ? "rgba(255,235,150,0.55)"
+                                  : t.source === "ocr"
+                                  ? "rgba(34,197,94,0.08)"
                                   : "rgba(59,130,246,0.001)",
                                 outline: isEditing
                                   ? "1.5px solid hsl(220 90% 56%)"
