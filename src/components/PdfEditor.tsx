@@ -907,9 +907,7 @@ export default function PdfEditor() {
         (fontDataRef.current.get(it.pdfjsFontId)?.byteLength ?? 0) > 0;
       if (hasOriginalFont) {
         willUseOriginal.push(it);
-      } else if (forceOriginalFont && it.source === "native") {
-        willSkip.push(it);
-      } else {
+              } else {
         willFallback.push(it);
       }
     }
@@ -1050,17 +1048,6 @@ export default function PdfEditor() {
           font = customFont;
           usedFont = "original";
           report.customFontUsed++;
-        } else if (forceOriginalFont && it.source === "native") {
-          // User asked to never substitute the original font: leave glyph untouched.
-          report.skipped++;
-          report.fallbackItems.push({
-            page: it.page,
-            text: it.original,
-            fontName: it.fontName,
-            bold: isBold,
-            italic: isItalic,
-          });
-          continue;
         } else {
           const variant = pickStdFont(it.fontName, meta);
           font = await getFont(variant);
