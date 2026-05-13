@@ -822,7 +822,16 @@ export default function PdfEditor() {
       a.download = fileName.replace(/\.pdf$/i, "") + "-editado.pdf";
       a.click();
       URL.revokeObjectURL(url);
-      toast.success("PDF exportado");
+      setExportReport(report);
+      if (report.mismatches.length === 0 && report.fallbackUsed === 0 && report.skipped === 0) {
+        toast.success("PDF exportado · métricas verificadas");
+      } else if (report.mismatches.length > 0) {
+        toast.warning(
+          `PDF exportado · ${report.mismatches.length} divergência(s) de métrica detectada(s)`,
+        );
+      } else {
+        toast.success("PDF exportado");
+      }
     } catch (err) {
       console.error(err);
       toast.error("Falha ao exportar PDF");
