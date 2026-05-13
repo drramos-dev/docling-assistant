@@ -909,7 +909,7 @@ export default function PdfEditor() {
         (fontDataRef.current.get(it.pdfjsFontId)?.byteLength ?? 0) > 0;
       if (hasOriginalFont) {
         willUseOriginal.push(it);
-              } else {
+      } else {
         willFallback.push(it);
       }
     }
