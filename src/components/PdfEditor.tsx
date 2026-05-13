@@ -323,6 +323,9 @@ export default function PdfEditor() {
 
   const pdfDocRef = useRef<PdfDocumentProxy | null>(null);
   const fontDataRef = useRef<Map<string, Uint8Array>>(new Map());
+  const [fontMeta, setFontMeta] = useState<
+    Record<string, { bold: boolean; italic: boolean; name?: string }>
+  >({});
 
   const loadPdf = useCallback(async (bytes: Uint8Array) => {
     try {
