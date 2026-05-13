@@ -572,6 +572,27 @@ export default function PdfEditor() {
 
   const allTextItems: TextItem[] = [...textItems, ...ocrItems];
 
+  // Pre-export preview: classify each edited item by how it will be handled.
+  const editedItems = allTextItems.filter((t) => t.current !== t.original);
+  const exportPlan = (() => {
+    const willUseOriginal: TextItem[] = [];
+    const willFallback: TextItem[] = [];
+    const willSkip: TextItem[] = [];
+    for (const it of editedItems) {
+      const hasOriginalFont =
+        !!it.pdfjsFontId &&
+        (fontDataRef.current.get(it.pdfjsFontId)?.byteLength ?? 0) > 0;
+      if (hasOriginalFont) {
+        willUseOriginal.push(it);
+      } else if (forceOriginalFont && it.source === "native") {
+        willSkip.push(it);
+      } else {
+        willFallback.push(it);
+      }
+    }
+    return { willUseOriginal, willFallback, willSkip };
+  })();
+
   // Signature pad handlers
   const sigStart = (e: React.PointerEvent<HTMLCanvasElement>) => {
     drawingRef.current = true;
