@@ -89,6 +89,116 @@ type NativeTextRun = Omit<TextItem, "id" | "source" | "original" | "current"> & 
   text: string;
 };
 
+type MergeThresholds = {
+  gapMul: number;
+  gapMin: number;
+  baselineMul: number;
+  baselineMin: number;
+  sizeMul: number;
+  sizeMin: number;
+};
+
+const DEFAULT_MERGE_THRESHOLDS: MergeThresholds = {
+  gapMul: 0.9,
+  gapMin: 12,
+  baselineMul: 0.2,
+  baselineMin: 1.8,
+  sizeMul: 0.08,
+  sizeMin: 0.8,
+};
+
+type RunDebug = {
+  text: string;
+  page: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  pdfX: number;
+  pdfBaselineY: number;
+  pdfWidth: number;
+  pdfFontSize: number;
+  rotationDeg: number;
+  pdfjsFontId?: string;
+  fontName?: string;
+};
+
+type PageMergeLog = {
+  page: number;
+  rawCount: number;
+  mergedCount: number;
+  raw: RunDebug[];
+  merged: RunDebug[];
+  merges: Array<{ from: number; into: number; gap: number; baselineDelta: number; sizeDelta: number }>;
+};
+
+function runDebugFromNative(r: NativeTextRun): RunDebug {
+  return {
+    text: r.text,
+    page: r.page,
+    x: r.x,
+    y: r.y,
+    width: r.width,
+    height: r.height,
+    pdfX: r.pdfX,
+    pdfBaselineY: r.pdfBaselineY,
+    pdfWidth: r.pdfWidth,
+    pdfFontSize: r.pdfFontSize,
+    rotationDeg: r.rotationDeg,
+    pdfjsFontId: r.pdfjsFontId,
+    fontName: r.fontName,
+  };
+}
+
+function recomputeNativeFromRaw(
+  rawByPage: Record<number, NativeTextRun[]>,
+  th: MergeThresholds,
+): { items: TextItem[]; log: PageMergeLog[] } {
+  const items: TextItem[] = [];
+  const log: PageMergeLog[] = [];
+  const pages = Object.keys(rawByPage)
+    .map((k) => Number(k))
+    .sort((a, b) => a - b);
+  for (const page of pages) {
+    const runs = rawByPage[page] || [];
+    const merged: NativeTextRun[] = [];
+    const merges: PageMergeLog["merges"] = [];
+    runs.forEach((run, idx) => {
+      const last = merged[merges.length > 0 ? merged.length - 1 : merged.length - 1];
+      const top = merged[merged.length - 1];
+      if (top && sameNativeRun(top, run, th)) {
+        const gap = run.pdfX - (top.pdfX + top.pdfWidth);
+        const baselineDelta = Math.abs(run.pdfBaselineY - top.pdfBaselineY);
+        const sizeDelta = Math.abs(run.pdfFontSize - top.pdfFontSize);
+        merges.push({ from: idx, into: merged.length - 1, gap, baselineDelta, sizeDelta });
+        merged[merged.length - 1] = mergeNativeRun(top, run);
+      } else {
+        merged.push({ ...run });
+      }
+      void last;
+    });
+    for (const m of merged) {
+      const { text, ...rest } = m;
+      items.push({
+        id: uid(),
+        ...rest,
+        source: "native",
+        original: text,
+        current: text,
+      });
+    }
+    log.push({
+      page,
+      rawCount: runs.length,
+      mergedCount: merged.length,
+      raw: runs.map(runDebugFromNative),
+      merged: merged.map(runDebugFromNative),
+      merges,
+    });
+  }
+  return { items, log };
+}
+
 type FontMeta = {
   bold: boolean;
   italic: boolean;
@@ -229,14 +339,22 @@ function hasOriginalStyle(t: TextItem, meta?: FontMeta, fontBytes?: Uint8Array) 
   return !!meta?.cssFamily || !!fontBytes?.byteLength;
 }
 
-function sameNativeRun(a: NativeTextRun, b: NativeTextRun) {
+function sameNativeRun(
+  a: NativeTextRun,
+  b: NativeTextRun,
+  th: MergeThresholds = DEFAULT_MERGE_THRESHOLDS,
+) {
   const samePage = a.page === b.page;
   const sameFont = a.pdfjsFontId === b.pdfjsFontId;
   const sameRotation = Math.abs(a.pdfRotationDeg - b.pdfRotationDeg) < 0.5;
-  const sameSize = Math.abs(a.pdfFontSize - b.pdfFontSize) <= Math.max(0.8, a.pdfFontSize * 0.08);
-  const sameBaseline = Math.abs(a.pdfBaselineY - b.pdfBaselineY) <= Math.max(1.8, a.pdfFontSize * 0.2);
+  const sameSize =
+    Math.abs(a.pdfFontSize - b.pdfFontSize) <= Math.max(th.sizeMin, a.pdfFontSize * th.sizeMul);
+  const sameBaseline =
+    Math.abs(a.pdfBaselineY - b.pdfBaselineY) <= Math.max(th.baselineMin, a.pdfFontSize * th.baselineMul);
   const gap = b.pdfX - (a.pdfX + a.pdfWidth);
-  const tightGap = gap <= Math.max(a.pdfFontSize * 0.9, 12) && gap >= -Math.max(a.pdfFontSize * 0.25, 3);
+  const tightGap =
+    gap <= Math.max(a.pdfFontSize * th.gapMul, th.gapMin) &&
+    gap >= -Math.max(a.pdfFontSize * 0.25, 3);
   return samePage && sameFont && sameRotation && sameSize && sameBaseline && tightGap;
 }
 
@@ -358,6 +476,10 @@ export default function PdfEditor() {
   const [ocrEdits, setOcrEdits] = useState<Record<string, string>>({});
   const [replaceMode, setReplaceMode] = useState(true);
   const [forceOriginalFont, setForceOriginalFont] = useState(true);
+  const [mergeThresholds, setMergeThresholds] = useState<MergeThresholds>(DEFAULT_MERGE_THRESHOLDS);
+  const [debugMerge, setDebugMerge] = useState(false);
+  const [mergeLog, setMergeLog] = useState<PageMergeLog[]>([]);
+  const rawPageRunsRef = useRef<Record<number, NativeTextRun[]>>({});
   // ---- Docling extraction mode ----
   type ExtractionMode = "pdfjs" | "docling";
   const [extractionMode, setExtractionMode] = useState<ExtractionMode>(() => {
@@ -485,7 +607,7 @@ export default function PdfEditor() {
       const pdf = await pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
       pdfDocRef.current = pdf;
       const dims: { width: number; height: number }[] = [];
-      const items: TextItem[] = [];
+      const rawByPage: Record<number, NativeTextRun[]> = {};
       for (let i = 1; i <= pdf.numPages; i++) {
         const page = await pdf.getPage(i);
         const viewport = page.getViewport({ scale: RENDER_SCALE });
@@ -533,44 +655,19 @@ export default function PdfEditor() {
             text: raw.str,
           });
         }
-        pageRuns
-          .sort((a, b) => a.pdfBaselineY - b.pdfBaselineY || a.pdfX - b.pdfX)
-          .forEach((run) => {
-            const last = items[items.length - 1];
-            if (last?.source === "native" && sameNativeRun({ ...last, text: last.original }, run)) {
-              const merged = mergeNativeRun({ ...last, text: last.original }, run);
-              items[items.length - 1] = {
-                ...last,
-                x: merged.x,
-                y: merged.y,
-                width: merged.width,
-                height: merged.height,
-                pdfX: merged.pdfX,
-                pdfBaselineY: merged.pdfBaselineY,
-                pdfWidth: merged.pdfWidth,
-                pdfFontSize: merged.pdfFontSize,
-                original: merged.text,
-                current: merged.text,
-              };
-            } else {
-              const { text, ...rest } = run;
-              items.push({
-                id: uid(),
-                ...rest,
-                source: "native",
-                original: text,
-                current: text,
-              });
-            }
-          });
+        pageRuns.sort((a, b) => a.pdfBaselineY - b.pdfBaselineY || a.pdfX - b.pdfX);
+        rawByPage[i] = pageRuns;
       }
+      rawPageRunsRef.current = rawByPage;
+      const { items, log } = recomputeNativeFromRaw(rawByPage, mergeThresholds);
       setTextItems(items);
+      setMergeLog(log);
       setPages(dims);
     } catch (err) {
       console.error("PDF load error:", err);
       toast.error("Não foi possível abrir este PDF");
     }
-  }, []);
+  }, [mergeThresholds]);
 
   // Render pages into canvases after they mount
   useEffect(() => {
@@ -1619,6 +1716,130 @@ export default function PdfEditor() {
                   className="size-4"
                 />
               </div>
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className="text-xs"
+                  title="Mostra no preview o id da fonte pdf.js, tamanho e baseline de cada trecho agrupado."
+                >
+                  Debug agrupamento
+                </span>
+                <input
+                  type="checkbox"
+                  checked={debugMerge}
+                  onChange={(e) => setDebugMerge(e.target.checked)}
+                  className="size-4"
+                />
+              </div>
+            </Card>
+          )}
+
+          {textItems.length > 0 && (
+            <Card className="p-3 space-y-3">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs uppercase tracking-wide text-muted-foreground">
+                  Limiares de agrupamento
+                </Label>
+                <button
+                  type="button"
+                  className="text-[10px] underline text-muted-foreground"
+                  onClick={() => setMergeThresholds(DEFAULT_MERGE_THRESHOLDS)}
+                  title="Restaurar valores padrão"
+                >
+                  reset
+                </button>
+              </div>
+              {([
+                ["gapMul", "Gap × fontSize", 0, 2, 0.05],
+                ["gapMin", "Gap mínimo (pt)", 0, 40, 1],
+                ["baselineMul", "Baseline × fontSize", 0, 1, 0.02],
+                ["baselineMin", "Baseline mínimo (pt)", 0, 10, 0.1],
+                ["sizeMul", "Tamanho × fontSize", 0, 0.5, 0.01],
+                ["sizeMin", "Tamanho mínimo (pt)", 0, 5, 0.1],
+              ] as Array<[keyof MergeThresholds, string, number, number, number]>).map(
+                ([key, label, min, max, step]) => (
+                  <div key={key} className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-muted-foreground">{label}</span>
+                      <span className="tabular-nums">{mergeThresholds[key].toFixed(2)}</span>
+                    </div>
+                    <Slider
+                      value={[mergeThresholds[key]]}
+                      min={min}
+                      max={max}
+                      step={step}
+                      onValueChange={(v) =>
+                        setMergeThresholds((t) => ({ ...t, [key]: v[0] }))
+                      }
+                    />
+                  </div>
+                ),
+              )}
+              <button
+                type="button"
+                className="w-full text-xs px-2 py-1.5 rounded bg-primary text-primary-foreground"
+                onClick={() => {
+                  const raw = rawPageRunsRef.current;
+                  if (!raw || Object.keys(raw).length === 0) {
+                    toast.error("Nenhum PDF carregado");
+                    return;
+                  }
+                  const edits = textItems.filter((t) => t.current !== t.original).length;
+                  const { items, log } = recomputeNativeFromRaw(raw, mergeThresholds);
+                  setTextItems(items);
+                  setMergeLog(log);
+                  toast.success(
+                    `Agrupamento reaplicado${edits > 0 ? ` (${edits} edição(ões) descartada(s))` : ""}`,
+                  );
+                }}
+              >
+                Reaplicar agrupamento
+              </button>
+              <p className="text-[10px] text-muted-foreground leading-snug">
+                Reaplicar usa as runs originais do pdf.js e descarta edições do
+                texto detectado. Ajuste e teste com PDFs problemáticos.
+              </p>
+            </Card>
+          )}
+
+          {mergeLog.length > 0 && (
+            <Card className="p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs uppercase tracking-wide text-muted-foreground">
+                  Log de runs por página
+                </Label>
+                <button
+                  type="button"
+                  className="text-[10px] underline text-muted-foreground"
+                  onClick={() => {
+                    const blob = new Blob([JSON.stringify(mergeLog, null, 2)], {
+                      type: "application/json",
+                    });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = `${fileName || "pdf"}-merge-log.json`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                >
+                  baixar JSON
+                </button>
+              </div>
+              <ul className="text-[11px] space-y-1 max-h-40 overflow-auto">
+                {mergeLog.map((p) => (
+                  <li key={p.page} className="flex justify-between gap-2 tabular-nums">
+                    <span>p.{p.page}</span>
+                    <span className="text-muted-foreground">
+                      {p.rawCount} → {p.mergedCount}
+                      {p.merges.length > 0 ? ` · ${p.merges.length} merges` : ""}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-[10px] text-muted-foreground leading-snug">
+                JSON inclui texto, métricas (fontSize, baseline, gap) e bbox de
+                cada run antes e depois do merge.
+              </p>
             </Card>
           )}
 
@@ -1893,6 +2114,41 @@ export default function PdfEditor() {
                       }}
                       className="block pointer-events-none"
                     />
+                    {debugMerge &&
+                      allTextItems
+                        .filter((t) => t.page === pageNum && t.source === "native")
+                        .map((t) => (
+                          <div key={`dbg-${t.id}`} className="pointer-events-none">
+                            <div
+                              style={{
+                                position: "absolute",
+                                left: t.x,
+                                top: t.y,
+                                width: t.width,
+                                height: t.height,
+                                outline: "1px dashed rgba(220,38,38,0.7)",
+                                background: "rgba(220,38,38,0.04)",
+                              }}
+                            />
+                            <div
+                              style={{
+                                position: "absolute",
+                                left: t.x,
+                                top: Math.max(0, t.y - 14),
+                                fontSize: 10,
+                                lineHeight: "12px",
+                                padding: "1px 4px",
+                                background: "rgba(220,38,38,0.85)",
+                                color: "#fff",
+                                borderRadius: 2,
+                                whiteSpace: "nowrap",
+                                fontFamily: "ui-monospace, monospace",
+                              }}
+                            >
+                              {t.pdfjsFontId || "?"} · sz{t.pdfFontSize.toFixed(1)} · bl{t.pdfBaselineY.toFixed(1)}
+                            </div>
+                          </div>
+                        ))}
                     {/* Whiteout preview for edited original text */}
                     {allTextItems
                       .filter(
