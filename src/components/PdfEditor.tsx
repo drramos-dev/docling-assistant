@@ -238,6 +238,7 @@ export default function PdfEditor() {
   const [ocrMinConfidence, setOcrMinConfidence] = useState(60);
   const [groupOcrLines, setGroupOcrLines] = useState(true);
   const [ocrEdits, setOcrEdits] = useState<Record<string, string>>({});
+  const [replaceMode, setReplaceMode] = useState(true);
 
   const runOcr = useCallback(async () => {
     const pdf = pdfDocRef.current;
