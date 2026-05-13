@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as pdfjsLib from "pdfjs-dist";
 // Bundle the worker as a Web Worker so the URL is always correct
 import PdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?worker";
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { PDFDocument, StandardFonts, rgb, degrees, type PDFFont } from "pdf-lib";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
@@ -15,6 +15,8 @@ import {
   Download,
   FileText,
   MousePointer2,
+  ScanText,
+  Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
 
