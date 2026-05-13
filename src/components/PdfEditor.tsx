@@ -331,7 +331,7 @@ function getPreviewFitScale(t: TextItem, family?: string, bold?: boolean, italic
   if (!t.current) return 1;
   const measured = measureTextWidth(t.current, t.height, family, bold, italic);
   if (measured <= 0 || measured <= t.width) return 1;
-  return Math.max(0.2, t.width / measured);
+  return 1;
 }
 
 function hasOriginalStyle(t: TextItem, meta?: FontMeta, fontBytes?: Uint8Array) {
@@ -375,7 +375,7 @@ function mergeNativeRun(a: NativeTextRun, b: NativeTextRun): NativeTextRun {
 function makeTextImage(
   text: string,
   fontSize: number,
-  maxWidth: number,
+  _maxWidth: number,
   fontFamily: string,
   bold: boolean,
   italic: boolean,
@@ -383,19 +383,12 @@ function makeTextImage(
 ) {
   const scale = 4;
   const pad = Math.max(0.5, fontSize * 0.08);
-  let drawFontSize = fontSize;
-  let font = `${italic ? "italic " : ""}${bold ? "700 " : "400 "}${drawFontSize}px ${fontFamily}`;
+  const drawFontSize = fontSize;
+  const font = `${italic ? "italic " : ""}${bold ? "700 " : "400 "}${drawFontSize}px ${fontFamily}`;
   const measure = document.createElement("canvas").getContext("2d")!;
   measure.font = font;
-  let metrics = measure.measureText(text);
-  let measuredWidth = Math.max(1, metrics.width);
-  if (measuredWidth > maxWidth) {
-    drawFontSize = Math.max(1, fontSize * (maxWidth / measuredWidth));
-    font = `${italic ? "italic " : ""}${bold ? "700 " : "400 "}${drawFontSize}px ${fontFamily}`;
-    measure.font = font;
-    metrics = measure.measureText(text);
-    measuredWidth = Math.max(1, metrics.width);
-  }
+  const metrics = measure.measureText(text);
+  const measuredWidth = Math.max(1, metrics.width);
   const ascent = metrics.actualBoundingBoxAscent || drawFontSize * 0.85;
   const descent = metrics.actualBoundingBoxDescent || drawFontSize * 0.25;
   const width = Math.max(1, measuredWidth + pad * 2);
@@ -1343,12 +1336,8 @@ export default function PdfEditor() {
           rotate: degrees(angle),
         });
         // Draw replacement text with the same font size/style as the original.
-        let drawSize = it.pdfFontSize;
+        const drawSize = it.pdfFontSize;
         if (!it.current) continue;
-        const measuredAtOriginalSize = font.widthOfTextAtSize(it.current, drawSize);
-        if (measuredAtOriginalSize > it.pdfWidth && measuredAtOriginalSize > 0) {
-          drawSize = Math.max(1, drawSize * (it.pdfWidth / measuredAtOriginalSize));
-        }
         // Verify metrics: same font size as original and width within tolerance
         const finalMeasured = font.widthOfTextAtSize(it.current, drawSize);
         const expected =
