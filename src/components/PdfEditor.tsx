@@ -1,7 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import * as pdfjsLib from "pdfjs-dist";
-// Bundle the worker as a Web Worker so the URL is always correct
-import PdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?worker";
 import { PDFDocument, StandardFonts, rgb, degrees, type PDFFont } from "pdf-lib";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -20,7 +17,22 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-pdfjsLib.GlobalWorkerOptions.workerPort = new PdfWorker();
+type PdfJsLib = typeof import("pdfjs-dist");
+type PdfDocumentProxy = Awaited<ReturnType<PdfJsLib["getDocument"]>["promise"]>;
+
+let pdfjsPromise: Promise<PdfJsLib> | null = null;
+
+async function getPdfJs() {
+  if (!pdfjsPromise) {
+    pdfjsPromise = (async () => {
+      const pdfjs = await import("pdfjs-dist");
+      const PdfWorker = (await import("pdfjs-dist/build/pdf.worker.min.mjs?worker")).default;
+      pdfjs.GlobalWorkerOptions.workerPort = new PdfWorker();
+      return pdfjs;
+    })();
+  }
+  return pdfjsPromise;
+}
 
 type Tool = "select" | "text" | "signature";
 
@@ -202,10 +214,11 @@ export default function PdfEditor() {
   const drawingRef = useRef(false);
   const [sigOpen, setSigOpen] = useState(false);
 
-  const pdfDocRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null);
+  const pdfDocRef = useRef<PdfDocumentProxy | null>(null);
 
   const loadPdf = useCallback(async (bytes: Uint8Array) => {
     try {
+      const pdfjsLib = await getPdfJs();
       // pdf.js mutates the buffer; pass a copy so our pristine bytes stay intact for export
       const pdf = await pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
       pdfDocRef.current = pdf;
