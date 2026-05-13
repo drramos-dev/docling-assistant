@@ -1,0 +1,622 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import * as pdfjsLib from "pdfjs-dist";
+import pdfjsWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Slider } from "@/components/ui/slider";
+import { Card } from "@/components/ui/card";
+import {
+  Upload,
+  Type,
+  PenLine,
+  Trash2,
+  Download,
+  FileText,
+  MousePointer2,
+} from "lucide-react";
+import { toast } from "sonner";
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorker;
+
+type Tool = "select" | "text" | "signature";
+
+type TextAnnotation = {
+  id: string;
+  kind: "text";
+  page: number;
+  x: number; // px in render space
+  y: number;
+  text: string;
+  fontSize: number;
+  color: string;
+};
+
+type SignatureAnnotation = {
+  id: string;
+  kind: "signature";
+  page: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  dataUrl: string; // PNG
+};
+
+type Annotation = TextAnnotation | SignatureAnnotation;
+
+const RENDER_SCALE = 1.5;
+
+function uid() {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+function hexToRgb(hex: string) {
+  const v = hex.replace("#", "");
+  const n = parseInt(v.length === 3 ? v.split("").map((c) => c + c).join("") : v, 16);
+  return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 };
+}
+
+export default function PdfEditor() {
+  const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
+  const [fileName, setFileName] = useState<string>("");
+  const [pages, setPages] = useState<{ width: number; height: number }[]>([]);
+  const [annotations, setAnnotations] = useState<Annotation[]>([]);
+  const [tool, setTool] = useState<Tool>("select");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [textSize, setTextSize] = useState(16);
+  const [textColor, setTextColor] = useState("#111111");
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  const containerRef = useRef<HTMLDivElement>(null);
+  const canvasRefs = useRef<Map<number, HTMLCanvasElement>>(new Map());
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Signature pad
+  const sigCanvasRef = useRef<HTMLCanvasElement>(null);
+  const drawingRef = useRef(false);
+  const [sigOpen, setSigOpen] = useState(false);
+
+  const loadPdf = useCallback(async (bytes: Uint8Array) => {
+    // pdf.js mutates the buffer; pass a copy so our pristine bytes stay intact for export
+    const pdf = await pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
+    const dims: { width: number; height: number }[] = [];
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const page = await pdf.getPage(i);
+      const viewport = page.getViewport({ scale: RENDER_SCALE });
+      dims.push({ width: viewport.width, height: viewport.height });
+    }
+    setPages(dims);
+    // render after pages set so refs exist
+    setTimeout(async () => {
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i);
+        const viewport = page.getViewport({ scale: RENDER_SCALE });
+        const canvas = canvasRefs.current.get(i);
+        if (!canvas) continue;
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        const ctx = canvas.getContext("2d")!;
+        await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+      }
+    }, 0);
+  }, []);
+
+  const handleFile = async (file: File) => {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    setPdfBytes(buf);
+    setFileName(file.name);
+    setAnnotations([]);
+    setSelectedId(null);
+    await loadPdf(buf);
+    toast.success("PDF carregado");
+  };
+
+  const onPageClick = (e: React.MouseEvent<HTMLDivElement>, pageIndex: number) => {
+    if (tool === "select") return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+
+    if (tool === "text") {
+      const id = uid();
+      const ann: TextAnnotation = {
+        id,
+        kind: "text",
+        page: pageIndex + 1,
+        x,
+        y,
+        text: "Texto",
+        fontSize: textSize,
+        color: textColor,
+      };
+      setAnnotations((a) => [...a, ann]);
+      setSelectedId(id);
+      setEditingId(id);
+      setTool("select");
+    }
+  };
+
+  const startDrag = (e: React.PointerEvent, id: string) => {
+    e.stopPropagation();
+    setSelectedId(id);
+    const target = e.currentTarget as HTMLDivElement;
+    target.setPointerCapture(e.pointerId);
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const ann = annotations.find((a) => a.id === id);
+    if (!ann) return;
+    const origX = ann.x;
+    const origY = ann.y;
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      setAnnotations((arr) =>
+        arr.map((a) => (a.id === id ? { ...a, x: origX + dx, y: origY + dy } : a))
+      );
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
+  const deleteSelected = useCallback(() => {
+    if (!selectedId) return;
+    setAnnotations((a) => a.filter((x) => x.id !== selectedId));
+    setSelectedId(null);
+  }, [selectedId]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.key === "Delete" || e.key === "Backspace") && selectedId && !editingId) {
+        deleteSelected();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedId, editingId, deleteSelected]);
+
+  // Signature pad handlers
+  const sigStart = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    drawingRef.current = true;
+    const canvas = sigCanvasRef.current!;
+    const rect = canvas.getBoundingClientRect();
+    const ctx = canvas.getContext("2d")!;
+    ctx.beginPath();
+    ctx.moveTo(e.clientX - rect.left, e.clientY - rect.top);
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "#0a0a0a";
+  };
+  const sigMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!drawingRef.current) return;
+    const canvas = sigCanvasRef.current!;
+    const rect = canvas.getBoundingClientRect();
+    const ctx = canvas.getContext("2d")!;
+    ctx.lineTo(e.clientX - rect.left, e.clientY - rect.top);
+    ctx.stroke();
+  };
+  const sigEnd = () => {
+    drawingRef.current = false;
+  };
+  const sigClear = () => {
+    const c = sigCanvasRef.current!;
+    c.getContext("2d")!.clearRect(0, 0, c.width, c.height);
+  };
+  const sigApply = () => {
+    const c = sigCanvasRef.current!;
+    // crop to content
+    const ctx = c.getContext("2d")!;
+    const { data, width, height } = ctx.getImageData(0, 0, c.width, c.height);
+    let minX = width, minY = height, maxX = 0, maxY = 0, found = false;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (data[(y * width + x) * 4 + 3] > 0) {
+          found = true;
+          if (x < minX) minX = x;
+          if (y < minY) minY = y;
+          if (x > maxX) maxX = x;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (!found) {
+      toast.error("Desenhe sua assinatura primeiro");
+      return;
+    }
+    const cw = maxX - minX + 4;
+    const ch = maxY - minY + 4;
+    const tmp = document.createElement("canvas");
+    tmp.width = cw;
+    tmp.height = ch;
+    tmp.getContext("2d")!.drawImage(c, minX - 2, minY - 2, cw, ch, 0, 0, cw, ch);
+    const dataUrl = tmp.toDataURL("image/png");
+    const id = uid();
+    const ann: SignatureAnnotation = {
+      id,
+      kind: "signature",
+      page: 1,
+      x: 60,
+      y: 60,
+      width: Math.min(220, cw),
+      height: Math.min(220, cw) * (ch / cw),
+      dataUrl,
+    };
+    setAnnotations((a) => [...a, ann]);
+    setSelectedId(id);
+    setSigOpen(false);
+    sigClear();
+    toast.success("Assinatura adicionada — arraste para posicionar");
+  };
+
+  const exportPdf = async () => {
+    if (!pdfBytes) return;
+    try {
+      const doc = await PDFDocument.load(pdfBytes);
+      const helv = await doc.embedFont(StandardFonts.Helvetica);
+      const docPages = doc.getPages();
+
+      for (const ann of annotations) {
+        const page = docPages[ann.page - 1];
+        if (!page) continue;
+        const { width: pw, height: ph } = page.getSize();
+        const rendered = pages[ann.page - 1];
+        const sx = pw / rendered.width;
+        const sy = ph / rendered.height;
+
+        if (ann.kind === "text") {
+          const fontSize = ann.fontSize * sx;
+          const c = hexToRgb(ann.color);
+          // y in pdf-lib is from bottom; ann.y is top of text box in render space
+          page.drawText(ann.text, {
+            x: ann.x * sx,
+            y: ph - ann.y * sy - fontSize,
+            size: fontSize,
+            font: helv,
+            color: rgb(c.r, c.g, c.b),
+          });
+        } else {
+          const png = await doc.embedPng(ann.dataUrl);
+          page.drawImage(png, {
+            x: ann.x * sx,
+            y: ph - (ann.y + ann.height) * sy,
+            width: ann.width * sx,
+            height: ann.height * sy,
+          });
+        }
+      }
+
+      const out = await doc.save();
+      const blob = new Blob([out as BlobPart], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName.replace(/\.pdf$/i, "") + "-editado.pdf";
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success("PDF exportado");
+    } catch (err) {
+      console.error(err);
+      toast.error("Falha ao exportar PDF");
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-muted/30 flex flex-col">
+      {/* Header */}
+      <header className="border-b bg-background/80 backdrop-blur sticky top-0 z-20">
+        <div className="max-w-[1400px] mx-auto px-6 py-3 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2">
+            <FileText className="size-5 text-primary" />
+            <h1 className="text-base font-semibold">Editor de PDF</h1>
+            {fileName && (
+              <span className="text-sm text-muted-foreground ml-2 truncate max-w-[300px]">
+                · {fileName}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/pdf"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) handleFile(f);
+              }}
+            />
+            <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
+              <Upload className="size-4 mr-1.5" /> Abrir PDF
+            </Button>
+            <Button size="sm" onClick={exportPdf} disabled={!pdfBytes}>
+              <Download className="size-4 mr-1.5" /> Baixar
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <div className="flex-1 flex max-w-[1400px] w-full mx-auto px-6 py-6 gap-6">
+        {/* Sidebar */}
+        <aside className="w-64 shrink-0 space-y-4">
+          <Card className="p-3">
+            <Label className="text-xs uppercase tracking-wide text-muted-foreground">
+              Ferramentas
+            </Label>
+            <div className="grid grid-cols-3 gap-1.5 mt-2">
+              <Button
+                variant={tool === "select" ? "default" : "outline"}
+                size="sm"
+                onClick={() => setTool("select")}
+                className="flex-col h-auto py-2 gap-1"
+              >
+                <MousePointer2 className="size-4" />
+                <span className="text-[10px]">Mover</span>
+              </Button>
+              <Button
+                variant={tool === "text" ? "default" : "outline"}
+                size="sm"
+                onClick={() => setTool("text")}
+                className="flex-col h-auto py-2 gap-1"
+                disabled={!pdfBytes}
+              >
+                <Type className="size-4" />
+                <span className="text-[10px]">Texto</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setSigOpen(true)}
+                className="flex-col h-auto py-2 gap-1"
+                disabled={!pdfBytes}
+              >
+                <PenLine className="size-4" />
+                <span className="text-[10px]">Assinar</span>
+              </Button>
+            </div>
+          </Card>
+
+          <Card className="p-3 space-y-3">
+            <Label className="text-xs uppercase tracking-wide text-muted-foreground">
+              Estilo do texto
+            </Label>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span>Tamanho</span>
+                <span className="text-muted-foreground">{textSize}px</span>
+              </div>
+              <Slider
+                value={[textSize]}
+                min={8}
+                max={48}
+                step={1}
+                onValueChange={(v) => {
+                  setTextSize(v[0]);
+                  if (selectedId) {
+                    setAnnotations((a) =>
+                      a.map((x) =>
+                        x.id === selectedId && x.kind === "text" ? { ...x, fontSize: v[0] } : x
+                      )
+                    );
+                  }
+                }}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs">Cor</span>
+              <input
+                type="color"
+                value={textColor}
+                onChange={(e) => {
+                  setTextColor(e.target.value);
+                  if (selectedId) {
+                    setAnnotations((a) =>
+                      a.map((x) =>
+                        x.id === selectedId && x.kind === "text"
+                          ? { ...x, color: e.target.value }
+                          : x
+                      )
+                    );
+                  }
+                }}
+                className="h-8 w-12 rounded border cursor-pointer bg-transparent"
+              />
+            </div>
+          </Card>
+
+          {selectedId && (
+            <Card className="p-3">
+              <Button
+                variant="destructive"
+                size="sm"
+                className="w-full"
+                onClick={deleteSelected}
+              >
+                <Trash2 className="size-4 mr-1.5" /> Excluir seleção
+              </Button>
+            </Card>
+          )}
+
+          <p className="text-[11px] text-muted-foreground leading-relaxed px-1">
+            Dica: clique em "Texto" e depois na página para inserir. Arraste qualquer item para
+            reposicionar. Tudo acontece no seu navegador — nada é enviado.
+          </p>
+        </aside>
+
+        {/* Canvas area */}
+        <main className="flex-1 min-w-0">
+          {!pdfBytes ? (
+            <div
+              className="border-2 border-dashed rounded-xl bg-background flex flex-col items-center justify-center p-16 text-center cursor-pointer hover:border-primary/50 transition-colors"
+              onClick={() => fileInputRef.current?.click()}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                const f = e.dataTransfer.files?.[0];
+                if (f && f.type === "application/pdf") handleFile(f);
+              }}
+            >
+              <Upload className="size-10 text-muted-foreground mb-3" />
+              <h2 className="text-lg font-semibold">Solte um PDF aqui</h2>
+              <p className="text-sm text-muted-foreground mt-1">
+                ou clique para escolher um arquivo
+              </p>
+            </div>
+          ) : (
+            <div ref={containerRef} className="space-y-6">
+              {pages.map((dim, i) => {
+                const pageNum = i + 1;
+                return (
+                  <div
+                    key={pageNum}
+                    className="relative mx-auto shadow-lg rounded-md overflow-hidden bg-white"
+                    style={{
+                      width: dim.width,
+                      height: dim.height,
+                      cursor: tool === "text" ? "crosshair" : "default",
+                    }}
+                    onClick={(e) => onPageClick(e, i)}
+                  >
+                    <canvas
+                      ref={(el) => {
+                        if (el) canvasRefs.current.set(pageNum, el);
+                      }}
+                      className="block pointer-events-none"
+                    />
+                    {/* Overlay annotations */}
+                    {annotations
+                      .filter((a) => a.page === pageNum)
+                      .map((a) => {
+                        const isSelected = a.id === selectedId;
+                        if (a.kind === "text") {
+                          return (
+                            <div
+                              key={a.id}
+                              onPointerDown={(e) => {
+                                if (editingId === a.id) return;
+                                startDrag(e, a.id);
+                              }}
+                              onDoubleClick={(e) => {
+                                e.stopPropagation();
+                                setEditingId(a.id);
+                              }}
+                              style={{
+                                position: "absolute",
+                                left: a.x,
+                                top: a.y,
+                                color: a.color,
+                                fontSize: a.fontSize,
+                                lineHeight: 1,
+                                fontFamily: "Helvetica, Arial, sans-serif",
+                                cursor: editingId === a.id ? "text" : "move",
+                                outline: isSelected
+                                  ? "1.5px dashed hsl(var(--primary, 220 90% 56%))"
+                                  : "none",
+                                outlineOffset: 2,
+                                whiteSpace: "pre",
+                                userSelect: editingId === a.id ? "text" : "none",
+                              }}
+                            >
+                              {editingId === a.id ? (
+                                <input
+                                  autoFocus
+                                  value={a.text}
+                                  onChange={(e) =>
+                                    setAnnotations((arr) =>
+                                      arr.map((x) =>
+                                        x.id === a.id ? { ...x, text: e.target.value } : x
+                                      )
+                                    )
+                                  }
+                                  onBlur={() => setEditingId(null)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") setEditingId(null);
+                                  }}
+                                  className="bg-transparent outline-none border-none p-0 m-0"
+                                  style={{
+                                    color: a.color,
+                                    fontSize: a.fontSize,
+                                    fontFamily: "inherit",
+                                    width: Math.max(60, a.text.length * a.fontSize * 0.6),
+                                  }}
+                                />
+                              ) : (
+                                a.text
+                              )}
+                            </div>
+                          );
+                        }
+                        return (
+                          <img
+                            key={a.id}
+                            src={a.dataUrl}
+                            alt="assinatura"
+                            draggable={false}
+                            onPointerDown={(e) => startDrag(e as unknown as React.PointerEvent, a.id)}
+                            style={{
+                              position: "absolute",
+                              left: a.x,
+                              top: a.y,
+                              width: a.width,
+                              height: a.height,
+                              cursor: "move",
+                              outline: isSelected
+                                ? "1.5px dashed hsl(var(--primary, 220 90% 56%))"
+                                : "none",
+                              outlineOffset: 2,
+                              userSelect: "none",
+                            }}
+                          />
+                        );
+                      })}
+                    <div className="absolute bottom-2 right-3 text-[10px] text-muted-foreground bg-background/70 px-1.5 rounded">
+                      Página {pageNum} / {pages.length}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* Signature modal */}
+      {sigOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <Card className="p-5 w-full max-w-md">
+            <h3 className="font-semibold mb-1">Desenhe sua assinatura</h3>
+            <p className="text-xs text-muted-foreground mb-3">
+              Use o mouse ou o dedo na área abaixo.
+            </p>
+            <canvas
+              ref={sigCanvasRef}
+              width={440}
+              height={180}
+              className="border rounded bg-white w-full touch-none"
+              onPointerDown={sigStart}
+              onPointerMove={sigMove}
+              onPointerUp={sigEnd}
+              onPointerLeave={sigEnd}
+            />
+            <div className="flex justify-between mt-3">
+              <Button variant="ghost" size="sm" onClick={sigClear}>
+                Limpar
+              </Button>
+              <div className="flex gap-2">
+                <Button variant="outline" size="sm" onClick={() => setSigOpen(false)}>
+                  Cancelar
+                </Button>
+                <Button size="sm" onClick={sigApply}>
+                  Adicionar
+                </Button>
+              </div>
+            </div>
+          </Card>
+        </div>
+      )}
+    </div>
+  );
+}
