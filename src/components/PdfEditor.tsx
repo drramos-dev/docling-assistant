@@ -2114,6 +2114,41 @@ export default function PdfEditor() {
                       }}
                       className="block pointer-events-none"
                     />
+                    {debugMerge &&
+                      allTextItems
+                        .filter((t) => t.page === pageNum && t.source === "native")
+                        .map((t) => (
+                          <div key={`dbg-${t.id}`} className="pointer-events-none">
+                            <div
+                              style={{
+                                position: "absolute",
+                                left: t.x,
+                                top: t.y,
+                                width: t.width,
+                                height: t.height,
+                                outline: "1px dashed rgba(220,38,38,0.7)",
+                                background: "rgba(220,38,38,0.04)",
+                              }}
+                            />
+                            <div
+                              style={{
+                                position: "absolute",
+                                left: t.x,
+                                top: Math.max(0, t.y - 14),
+                                fontSize: 10,
+                                lineHeight: "12px",
+                                padding: "1px 4px",
+                                background: "rgba(220,38,38,0.85)",
+                                color: "#fff",
+                                borderRadius: 2,
+                                whiteSpace: "nowrap",
+                                fontFamily: "ui-monospace, monospace",
+                              }}
+                            >
+                              {t.pdfjsFontId || "?"} · sz{t.pdfFontSize.toFixed(1)} · bl{t.pdfBaselineY.toFixed(1)}
+                            </div>
+                          </div>
+                        ))}
                     {/* Whiteout preview for edited original text */}
                     {allTextItems
                       .filter(
