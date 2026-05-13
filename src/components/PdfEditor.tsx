@@ -81,23 +81,10 @@ export default function PdfEditor() {
     // pdf.js mutates the buffer; pass a copy so our pristine bytes stay intact for export
     const pdf = await pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
     const dims: { width: number; height: number }[] = [];
-    const renderTasks: Promise<void>[] = [];
     for (let i = 1; i <= pdf.numPages; i++) {
       const page = await pdf.getPage(i);
       const viewport = page.getViewport({ scale: RENDER_SCALE });
       dims.push({ width: viewport.width, height: viewport.height });
-      renderTasks.push(
-        (async () => {
-          // wait a tick so canvas refs mount
-          await new Promise((r) => requestAnimationFrame(r));
-          const canvas = canvasRefs.current.get(i);
-          if (!canvas) return;
-          canvas.width = viewport.width;
-          canvas.height = viewport.height;
-          const ctx = canvas.getContext("2d")!;
-          await page.render({ canvasContext: ctx, viewport, canvas }).promise;
-        })()
-      );
     }
     setPages(dims);
     // render after pages set so refs exist
