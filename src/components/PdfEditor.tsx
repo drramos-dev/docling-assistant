@@ -1008,6 +1008,99 @@ export default function PdfEditor() {
                   className="size-4"
                 />
               </div>
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className="text-xs"
+                  title="Sempre reusar a fonte embutida no PDF original. Se ela não puder ser extraída, o trecho não é redesenhado (mantém o glyph original)."
+                >
+                  Forçar fonte original
+                </span>
+                <input
+                  type="checkbox"
+                  checked={forceOriginalFont}
+                  onChange={(e) => setForceOriginalFont(e.target.checked)}
+                  className="size-4"
+                />
+              </div>
+            </Card>
+          )}
+
+          {exportReport && (
+            <Card className="p-3 space-y-2">
+              <Label className="text-xs uppercase tracking-wide text-muted-foreground">
+                Relatório do export
+              </Label>
+              <p className="text-[11px] text-muted-foreground leading-relaxed">
+                {exportReport.edited} editado(s) ·{" "}
+                <span className="text-emerald-600">
+                  {exportReport.customFontUsed} c/ fonte original
+                </span>
+                {exportReport.fallbackUsed > 0 && (
+                  <>
+                    {" "}
+                    ·{" "}
+                    <span className="text-amber-600">
+                      {exportReport.fallbackUsed} c/ fonte padrão
+                    </span>
+                  </>
+                )}
+                {exportReport.skipped > 0 && (
+                  <>
+                    {" "}
+                    ·{" "}
+                    <span className="text-rose-600">
+                      {exportReport.skipped} ignorado(s)
+                    </span>
+                  </>
+                )}
+              </p>
+              {exportReport.fallbackUsed > 0 && !forceOriginalFont && (
+                <div className="text-[11px] rounded border border-amber-300/60 bg-amber-50 text-amber-900 px-2 py-1.5 leading-snug">
+                  Não foi possível extrair a fonte original de{" "}
+                  {exportReport.fallbackUsed} trecho(s); foi usada uma fonte padrão
+                  (Helvetica/Times/Courier) como substituta. Ative "Forçar fonte
+                  original" para impedir substituições.
+                </div>
+              )}
+              {exportReport.skipped > 0 && (
+                <div className="text-[11px] rounded border border-rose-300/60 bg-rose-50 text-rose-900 px-2 py-1.5 leading-snug">
+                  {exportReport.skipped} edição(ões) não foram aplicadas porque a
+                  fonte original não pôde ser extraída e "Forçar fonte original"
+                  está ativo.
+                </div>
+              )}
+              {exportReport.mismatches.length > 0 && (
+                <div className="space-y-1">
+                  <p className="text-[11px] font-medium text-muted-foreground">
+                    Divergências de métrica:
+                  </p>
+                  <ul className="text-[11px] space-y-1 max-h-40 overflow-auto">
+                    {exportReport.mismatches.slice(0, 8).map((m, i) => (
+                      <li
+                        key={i}
+                        className="rounded bg-muted/60 px-2 py-1 leading-snug"
+                      >
+                        <div className="truncate">
+                          p.{m.page} · "{m.current}"
+                        </div>
+                        <div className="text-muted-foreground">
+                          largura {Math.round(m.measuredWidth)}/
+                          {Math.round(m.expectedWidth)} ({Math.round(m.ratio * 100)}%)
+                          {Math.abs(m.rotation) > 0.5 && (
+                            <> · rot {Math.round(m.rotation)}°</>
+                          )}{" "}
+                          · {m.usedFont === "original" ? "fonte original" : "fonte padrão"}
+                        </div>
+                      </li>
+                    ))}
+                    {exportReport.mismatches.length > 8 && (
+                      <li className="text-muted-foreground">
+                        +{exportReport.mismatches.length - 8} mais…
+                      </li>
+                    )}
+                  </ul>
+                </div>
+              )}
             </Card>
           )}
 
