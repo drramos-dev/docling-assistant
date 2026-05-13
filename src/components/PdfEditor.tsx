@@ -1848,6 +1848,94 @@ export default function PdfEditor() {
             </Card>
           )}
 
+          {textItems.some((t) => t.source === "native") && (
+            <Card className="p-3 space-y-3">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs uppercase tracking-wide text-muted-foreground">
+                  Ajuste por fonte
+                </Label>
+                <button
+                  type="button"
+                  className="text-[10px] underline text-muted-foreground"
+                  onClick={() => {
+                    setPreviewFontScale({});
+                    setWhiteoutFontFactor({});
+                  }}
+                  title="Restaurar 1.35× preview e 1.00× cobertura para todas as fontes"
+                >
+                  reset
+                </button>
+              </div>
+              <p className="text-[10px] text-muted-foreground leading-snug">
+                Escala da fonte do preview (cap-height → em) e fator de cobertura
+                do whiteout, por <code>pdfjsFontId</code>. Use quando alguma
+                fonte específica fica miúda, estourada ou com cobertura
+                insuficiente.
+              </p>
+              {(() => {
+                const ids = Array.from(
+                  new Set(
+                    textItems
+                      .filter((t) => t.source === "native")
+                      .map((t) => t.pdfjsFontId || "_default"),
+                  ),
+                ).sort();
+                if (ids.length === 0) return null;
+                return (
+                  <ul className="space-y-2 max-h-72 overflow-auto pr-1">
+                    {ids.map((id) => {
+                      const scale = previewFontScale[id] ?? 1.35;
+                      const factor = whiteoutFontFactor[id] ?? 1;
+                      const meta = id === "_default" ? undefined : fontMeta[id];
+                      const sample = textItems.find(
+                        (t) => (t.pdfjsFontId || "_default") === id,
+                      );
+                      const label = meta?.cssFamily || meta?.name || id;
+                      return (
+                        <li key={id} className="space-y-1 border-t pt-2 first:border-t-0 first:pt-0">
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="truncate font-mono" title={id}>
+                              {label}
+                            </span>
+                            <span className="text-muted-foreground tabular-nums">
+                              {sample ? `${sample.pdfFontSize.toFixed(1)}pt` : ""}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+                            <span>Preview ×</span>
+                            <span className="tabular-nums">{scale.toFixed(2)}</span>
+                          </div>
+                          <Slider
+                            value={[scale]}
+                            min={0.8}
+                            max={2}
+                            step={0.01}
+                            onValueChange={(v) =>
+                              setPreviewFontScale((m) => ({ ...m, [id]: v[0] }))
+                            }
+                          />
+                          <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+                            <span>Cobertura ×</span>
+                            <span className="tabular-nums">{factor.toFixed(2)}</span>
+                          </div>
+                          <Slider
+                            value={[factor]}
+                            min={0.5}
+                            max={3}
+                            step={0.05}
+                            onValueChange={(v) =>
+                              setWhiteoutFontFactor((m) => ({ ...m, [id]: v[0] }))
+                            }
+                          />
+                        </li>
+                      );
+                    })}
+                  </ul>
+                );
+              })()}
+            </Card>
+          )}
+
           {mergeLog.length > 0 && (
             <Card className="p-3 space-y-2">
               <div className="flex items-center justify-between">
