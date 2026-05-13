@@ -612,6 +612,79 @@ export default function PdfEditor() {
                       }}
                       className="block pointer-events-none"
                     />
+                    {/* Editable existing text layer */}
+                    {showEditLayer &&
+                      textItems
+                        .filter((t) => t.page === pageNum)
+                        .map((t) => {
+                          const isEdited = t.current !== t.original;
+                          const isEditing = editingItemId === t.id;
+                          return (
+                            <div
+                              key={t.id}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (tool !== "select") return;
+                                setEditingItemId(t.id);
+                              }}
+                              style={{
+                                position: "absolute",
+                                left: t.x,
+                                top: t.y,
+                                width: Math.max(t.width, t.height * 2),
+                                height: t.height * 1.2,
+                                cursor: tool === "select" ? "text" : "default",
+                                background: isEditing
+                                  ? "rgba(255,255,255,1)"
+                                  : isEdited
+                                  ? "rgba(255,235,150,0.55)"
+                                  : "rgba(59,130,246,0.001)",
+                                outline: isEditing
+                                  ? "1.5px solid hsl(220 90% 56%)"
+                                  : "none",
+                              }}
+                              className="hover:bg-blue-200/30 transition-colors"
+                            >
+                              {isEditing ? (
+                                <input
+                                  autoFocus
+                                  value={t.current}
+                                  onChange={(e) =>
+                                    setTextItems((arr) =>
+                                      arr.map((x) =>
+                                        x.id === t.id ? { ...x, current: e.target.value } : x
+                                      )
+                                    )
+                                  }
+                                  onBlur={() => setEditingItemId(null)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter" || e.key === "Escape")
+                                      setEditingItemId(null);
+                                  }}
+                                  className="w-full h-full bg-white outline-none border-none p-0 m-0"
+                                  style={{
+                                    fontSize: t.height,
+                                    lineHeight: 1,
+                                    color: "#000",
+                                    fontFamily: "Helvetica, Arial, sans-serif",
+                                  }}
+                                />
+                              ) : isEdited ? (
+                                <span
+                                  style={{
+                                    fontSize: t.height,
+                                    lineHeight: 1,
+                                    color: "#000",
+                                    fontFamily: "Helvetica, Arial, sans-serif",
+                                    whiteSpace: "pre",
+                                  }}
+                                >
+                                  {t.current}
+                                </span>
+                              ) : null}
+                            </div>
+                          );
+                        })}
                     {/* Overlay annotations */}
                     {annotations
                       .filter((a) => a.page === pageNum)
