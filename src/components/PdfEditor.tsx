@@ -609,7 +609,8 @@ export default function PdfEditor() {
       setDoclingMessage("Enviando PDF para o Docling…");
       try {
         const fd = new FormData();
-        fd.append("file", new Blob([bytes], { type: "application/pdf" }), fileName || "input.pdf");
+        const ab = bytes.slice().buffer as ArrayBuffer;
+        fd.append("file", new Blob([ab], { type: "application/pdf" }), fileName || "input.pdf");
         const res = await fetch(`${url}/extract`, { method: "POST", body: fd });
         if (!res.ok) {
           const txt = await res.text().catch(() => "");
