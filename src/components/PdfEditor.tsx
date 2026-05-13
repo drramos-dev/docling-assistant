@@ -1165,15 +1165,8 @@ export default function PdfEditor() {
           borderWidth: 0,
           rotate: degrees(angle),
         });
-        // Draw replacement text scaled to fit the original glyph run width using the
-        // embedded font's real metrics — keeps size/rotation faithful to the original.
+        // Draw replacement text with the same font size/style as the original.
         let drawSize = it.pdfFontSize;
-        if (it.current.length > 0) {
-          const measured = font.widthOfTextAtSize(it.current, drawSize);
-          if (measured > it.pdfWidth && measured > 0) {
-            drawSize = drawSize * (it.pdfWidth / measured);
-          }
-        }
         if (!it.current) continue;
         // Verify metrics: same font size as original and width within tolerance
         const finalMeasured = font.widthOfTextAtSize(it.current, drawSize);
