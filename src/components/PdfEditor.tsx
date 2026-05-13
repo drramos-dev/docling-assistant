@@ -82,6 +82,7 @@ type TextItem = {
   original: string;
   current: string;
   confidence?: number;
+  color?: string; // hex, sampled from the original render
 };
 
 type FontMeta = {
