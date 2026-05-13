@@ -241,6 +241,25 @@ export default function PdfEditor() {
   const [groupOcrLines, setGroupOcrLines] = useState(true);
   const [ocrEdits, setOcrEdits] = useState<Record<string, string>>({});
   const [replaceMode, setReplaceMode] = useState(true);
+  const [forceOriginalFont, setForceOriginalFont] = useState(false);
+  type ExportReport = {
+    edited: number;
+    customFontUsed: number;
+    fallbackUsed: number;
+    skipped: number;
+    mismatches: Array<{
+      page: number;
+      original: string;
+      current: string;
+      expectedWidth: number;
+      measuredWidth: number;
+      ratio: number;
+      rotation: number;
+      usedFont: "original" | "fallback";
+    }>;
+    fallbackItems: Array<{ page: number; text: string; fontName?: string }>;
+  };
+  const [exportReport, setExportReport] = useState<ExportReport | null>(null);
 
   const runOcr = useCallback(async () => {
     const pdf = pdfDocRef.current;
