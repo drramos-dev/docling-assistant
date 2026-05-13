@@ -763,6 +763,8 @@ export default function PdfEditor() {
                     {showEditLayer &&
                       textItems
                         .filter((t) => t.page === pageNum)
+                        .slice()
+                        .sort((a, b) => b.width * b.height - a.width * a.height)
                         .map((t) => {
                           const isEdited = t.current !== t.original;
                           const isEditing = editingItemId === t.id;
@@ -778,13 +780,20 @@ export default function PdfEditor() {
                                 position: "absolute",
                                 left: t.x,
                                 top: t.y,
-                                width: Math.max(t.width, t.height * 2),
-                                height: t.height * 1.2,
+                                width: t.width,
+                                height: t.height,
+                                transform:
+                                  Math.abs(t.rotationDeg) > 0.5
+                                    ? `rotate(${t.rotationDeg}deg)`
+                                    : undefined,
+                                transformOrigin: "top left",
                                 cursor: tool === "select" ? "text" : "default",
                                 background: isEditing
                                   ? "rgba(255,255,255,1)"
                                   : isEdited
                                   ? "rgba(255,235,150,0.55)"
+                                  : t.source === "ocr"
+                                  ? "rgba(34,197,94,0.08)"
                                   : "rgba(59,130,246,0.001)",
                                 outline: isEditing
                                   ? "1.5px solid hsl(220 90% 56%)"
