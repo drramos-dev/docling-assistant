@@ -1486,14 +1486,6 @@ export default function PdfEditor() {
                     </span>
                   </>
                 )}
-                {exportPlan.willSkip.length > 0 && (
-                  <>
-                    {" · "}
-                    <span className="text-rose-600">
-                      {exportPlan.willSkip.length} ignorado(s)
-                    </span>
-                  </>
-                )}
               </p>
               {exportPlan.willFallback.length > 0 && (
                 <div className="text-[11px] rounded border border-amber-300/60 bg-amber-50 text-amber-900 px-2 py-1.5 leading-snug space-y-1">
@@ -1512,24 +1504,6 @@ export default function PdfEditor() {
                     ))}
                     {exportPlan.willFallback.length > 6 && (
                       <li>+{exportPlan.willFallback.length - 6} mais…</li>
-                    )}
-                  </ul>
-                </div>
-              )}
-              {exportPlan.willSkip.length > 0 && (
-                <div className="text-[11px] rounded border border-rose-300/60 bg-rose-50 text-rose-900 px-2 py-1.5 leading-snug space-y-1">
-                  <div>
-                    A fonte original não pôde ser extraída nestes trechos; será usada
-                    uma variante padrão mantendo peso/itálico e cor originais:
-                  </div>
-                  <ul className="max-h-28 overflow-auto space-y-0.5">
-                    {exportPlan.willSkip.slice(0, 6).map((t) => (
-                      <li key={t.id} className="truncate">
-                        · p.{t.page} "{t.original}" → "{t.current}"
-                      </li>
-                    ))}
-                    {exportPlan.willSkip.length > 6 && (
-                      <li>+{exportPlan.willSkip.length - 6} mais…</li>
                     )}
                   </ul>
                 </div>
