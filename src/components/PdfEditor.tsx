@@ -680,14 +680,47 @@ export default function PdfEditor() {
         }
       };
       const docPages = doc.getPages();
+      const report: ExportReport = {
+        edited: 0,
+        customFontUsed: 0,
+        fallbackUsed: 0,
+        skipped: 0,
+        mismatches: [],
+        fallbackItems: [],
+      };
 
       // 1. Apply edited existing text: whiteout + redraw (rotation-aware)
       for (const it of allTextItems) {
         if (it.current === it.original) continue;
+        report.edited++;
         const page = docPages[it.page - 1];
         if (!page) continue;
         const customFont = await getCustomFont(it.pdfjsFontId);
-        const font = customFont ?? (await getFont(pickStdFont(it.fontName)));
+        let font: PDFFont;
+        let usedFont: "original" | "fallback";
+        if (customFont) {
+          font = customFont;
+          usedFont = "original";
+          report.customFontUsed++;
+        } else if (forceOriginalFont && it.source === "native") {
+          // User asked to never substitute the original font: leave glyph untouched.
+          report.skipped++;
+          report.fallbackItems.push({
+            page: it.page,
+            text: it.original,
+            fontName: it.fontName,
+          });
+          continue;
+        } else {
+          font = await getFont(pickStdFont(it.fontName));
+          usedFont = "fallback";
+          report.fallbackUsed++;
+          report.fallbackItems.push({
+            page: it.page,
+            text: it.original,
+            fontName: it.fontName,
+          });
+        }
         const angle = it.pdfRotationDeg;
         const rad = (angle * Math.PI) / 180;
         const cos = Math.cos(rad);
@@ -723,6 +756,23 @@ export default function PdfEditor() {
           }
         }
         if (!it.current) continue;
+        // Verify metrics: same font size as original and width within tolerance
+        const finalMeasured = font.widthOfTextAtSize(it.current, drawSize);
+        const expected =
+          (it.pdfWidth * it.current.length) / Math.max(1, it.original.length);
+        const ratio = finalMeasured / Math.max(1, expected);
+        if (Math.abs(ratio - 1) > 0.18 || Math.abs(drawSize - it.pdfFontSize) > 0.5) {
+          report.mismatches.push({
+            page: it.page,
+            original: it.original,
+            current: it.current,
+            expectedWidth: expected,
+            measuredWidth: finalMeasured,
+            ratio,
+            rotation: angle,
+            usedFont,
+          });
+        }
         page.drawText(it.current, {
           x: it.pdfX,
           y: it.pdfBaselineY,
