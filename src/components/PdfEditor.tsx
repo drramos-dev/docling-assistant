@@ -295,21 +295,52 @@ function getTextBoxStyle(t: TextItem): CSSProperties {
 
 function getWhiteoutStyle(t: TextItem, strong = false): CSSProperties {
   const hasRot = Math.abs(t.rotationDeg) > 0.5;
-  // The pdf.js reported height is the glyph cap-height, not the full em
-  // box. The rendered text on the canvas often extends above and below
-  // this box (ascenders, descenders, stroke thickness on bold fonts), so
-  // we pad generously to make sure the original text is fully covered
-  // before drawing the replacement on top of it.
-  const k = strong ? 1.8 : 1.4;
-  const padX = Math.max(2, t.height * 0.22 * k);
-  const padTop = Math.max(3, t.height * 0.55 * k);
-  const padBottom = Math.max(3, t.height * 0.45 * k);
+  const pad = computeWhiteoutPad(t, strong);
+  return whiteoutStyleFromPad(t, pad, hasRot);
+}
+
+type WhiteoutPad = { padX: number; padTop: number; padBottom: number };
+
+// Heuristic ascent/descent ratios used to size the whiteout when "auto
+// coverage" is enabled. The pdf.js `height` field reports the cap-height of
+// the glyph, so a real glyph box is taller (ascenders + descenders + stroke
+// thickness for bold fonts).
+function defaultPadMultiplier(strong: boolean) {
+  return strong ? 1.8 : 1.4;
+}
+
+function computeWhiteoutPad(
+  t: TextItem,
+  strong = false,
+  opts: { autoCoverage?: boolean; fontFactor?: number; isBold?: boolean } = {},
+): WhiteoutPad {
+  const k = defaultPadMultiplier(strong);
+  const fontFactor = Math.max(0.1, opts.fontFactor ?? 1);
+  const auto = opts.autoCoverage !== false;
+  // Bold/heavy fonts overshoot more (thicker stems extend slightly above and
+  // below the cap-height box). Mono/serif italics also benefit from extra
+  // horizontal padding for swashes/ligatures.
+  const boldBoost = opts.isBold ? 1.2 : 1;
+  const baseX = auto ? 0.22 : 0.14;
+  const baseTop = auto ? 0.55 : 0.22;
+  const baseBottom = auto ? 0.45 : 0.32;
+  const padX = Math.max(2, t.height * baseX * k * fontFactor * boldBoost);
+  const padTop = Math.max(3, t.height * baseTop * k * fontFactor * boldBoost);
+  const padBottom = Math.max(3, t.height * baseBottom * k * fontFactor * boldBoost);
+  return { padX, padTop, padBottom };
+}
+
+function whiteoutStyleFromPad(
+  t: TextItem,
+  pad: WhiteoutPad,
+  hasRot: boolean,
+): CSSProperties {
   return {
     position: "absolute",
-    left: t.x - padX,
-    top: hasRot ? t.y + t.height + padBottom : t.y - padTop,
-    width: t.width + padX * 2,
-    height: t.height + padTop + padBottom,
+    left: t.x - pad.padX,
+    top: hasRot ? t.y + t.height + pad.padBottom : t.y - pad.padTop,
+    width: t.width + pad.padX * 2,
+    height: t.height + pad.padTop + pad.padBottom,
     transform: hasRot ? `translateY(-100%) rotate(${t.rotationDeg}deg)` : undefined,
     transformOrigin: hasRot ? "0 100%" : "top left",
     background: "#fff",
@@ -330,6 +361,33 @@ function measureTextWidth(
   if (!_measureCtx) return text.length * fontPx * 0.55;
   _measureCtx.font = `${italic ? "italic " : ""}${bold ? "700 " : "400 "}${fontPx}px ${family}`;
   return _measureCtx.measureText(text).width;
+}
+
+// Measure the full glyph bounding box of `text` rendered at `fontPx` with the
+// given style. Uses Canvas `actualBoundingBox*` metrics, which describe the
+// inked extent of the glyphs and let us detect when the whiteout box does not
+// fully cover the rendered text.
+function measureGlyphBox(
+  text: string,
+  fontPx: number,
+  family = "Helvetica, Arial, sans-serif",
+  bold = false,
+  italic = false,
+) {
+  const empty = { width: 0, ascent: 0, descent: 0, height: 0 };
+  if (typeof document === "undefined") return empty;
+  if (!_measureCtx) _measureCtx = document.createElement("canvas").getContext("2d");
+  if (!_measureCtx) return empty;
+  _measureCtx.font = `${italic ? "italic " : ""}${bold ? "700 " : "400 "}${fontPx}px ${family}`;
+  const m = _measureCtx.measureText(text || " ");
+  const ascent = m.actualBoundingBoxAscent ?? fontPx * 0.8;
+  const descent = m.actualBoundingBoxDescent ?? fontPx * 0.2;
+  return {
+    width: m.width,
+    ascent,
+    descent,
+    height: ascent + descent,
+  };
 }
 
 function getPreviewFitScale(t: TextItem, family?: string, bold?: boolean, italic?: boolean) {
