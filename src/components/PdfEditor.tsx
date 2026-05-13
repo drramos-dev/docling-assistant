@@ -749,6 +749,7 @@ export default function PdfEditor() {
         skipped: 0,
         mismatches: [],
         fallbackItems: [],
+        boldMismatches: [],
       };
 
       // 1. Apply edited existing text: whiteout + redraw (rotation-aware)
@@ -757,6 +758,9 @@ export default function PdfEditor() {
         report.edited++;
         const page = docPages[it.page - 1];
         if (!page) continue;
+        const meta = it.pdfjsFontId ? fontMeta[it.pdfjsFontId] : undefined;
+        const isBold = !!meta?.bold;
+        const isItalic = !!meta?.italic;
         const customFont = await getCustomFont(it.pdfjsFontId);
         let font: PDFFont;
         let usedFont: "original" | "fallback";
@@ -771,17 +775,22 @@ export default function PdfEditor() {
             page: it.page,
             text: it.original,
             fontName: it.fontName,
+            bold: isBold,
+            italic: isItalic,
           });
           continue;
         } else {
-          const meta = it.pdfjsFontId ? fontMeta[it.pdfjsFontId] : undefined;
-          font = await getFont(pickStdFont(it.fontName, meta));
+          const variant = pickStdFont(it.fontName, meta);
+          font = await getFont(variant);
           usedFont = "fallback";
           report.fallbackUsed++;
           report.fallbackItems.push({
             page: it.page,
             text: it.original,
             fontName: it.fontName,
+            bold: isBold,
+            italic: isItalic,
+            variant,
           });
         }
         const angle = it.pdfRotationDeg;
@@ -824,7 +833,9 @@ export default function PdfEditor() {
         const expected =
           (it.pdfWidth * it.current.length) / Math.max(1, it.original.length);
         const ratio = finalMeasured / Math.max(1, expected);
-        if (Math.abs(ratio - 1) > 0.18 || Math.abs(drawSize - it.pdfFontSize) > 0.5) {
+        const widthTol = isBold ? 0.1 : 0.18;
+        const sizeTol = isBold ? 0.3 : 0.5;
+        if (Math.abs(ratio - 1) > widthTol || Math.abs(drawSize - it.pdfFontSize) > sizeTol) {
           report.mismatches.push({
             page: it.page,
             original: it.original,
@@ -834,7 +845,33 @@ export default function PdfEditor() {
             ratio,
             rotation: angle,
             usedFont,
+            bold: isBold,
+            italic: isItalic,
           });
+        }
+        if (isBold) {
+          const reasons: string[] = [];
+          if (Math.abs(ratio - 1) > 0.1)
+            reasons.push(`largura ${(ratio * 100).toFixed(0)}%`);
+          if (Math.abs(drawSize - it.pdfFontSize) > 0.3)
+            reasons.push(
+              `altura ${drawSize.toFixed(1)}/${it.pdfFontSize.toFixed(1)}pt`,
+            );
+          if (Math.abs(angle - it.pdfRotationDeg) > 0.5)
+            reasons.push(
+              `rotação ${angle.toFixed(1)}/${it.pdfRotationDeg.toFixed(1)}°`,
+            );
+          if (usedFont === "fallback")
+            reasons.push("fonte substituta");
+          if (reasons.length) {
+            report.boldMismatches.push({
+              page: it.page,
+              original: it.original,
+              current: it.current,
+              reason: reasons.join(" · "),
+              rotation: angle,
+            });
+          }
         }
         page.drawText(it.current, {
           x: it.pdfX,
