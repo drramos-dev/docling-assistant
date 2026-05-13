@@ -1871,6 +1871,7 @@ export default function PdfEditor() {
                           );
                           const { fontFamily, isBold, isItalic } = getItemFontStyle(t, meta);
                           const fitScale = getPreviewFitScale(t, fontFamily, isBold, isItalic);
+                          const fittedFontSize = t.height * fitScale;
                           const textColor = t.color || "#000";
                           return (
                             <div
@@ -1921,20 +1922,18 @@ export default function PdfEditor() {
                                   }}
                                   className="w-full h-full bg-white outline-none border-none p-0 m-0"
                                   style={{
-                                    fontSize: t.height,
+                                    fontSize: fittedFontSize,
                                     lineHeight: 1,
                                     color: textColor,
                                     fontFamily,
                                     fontWeight: isBold ? 700 : 400,
                                     fontStyle: isItalic ? "italic" : "normal",
-                                     transform: `scaleX(${fitScale})`,
-                                    transformOrigin: "left center",
                                   }}
                                 />
                               ) : isEdited ? (
                                 <span
                                   style={{
-                                    fontSize: t.height,
+                                    fontSize: fittedFontSize,
                                     lineHeight: 1,
                                     color: textColor,
                                     fontFamily,
@@ -1942,8 +1941,6 @@ export default function PdfEditor() {
                                     fontStyle: isItalic ? "italic" : "normal",
                                     whiteSpace: "pre",
                                     display: "inline-block",
-                                     transform: `scaleX(${fitScale})`,
-                                    transformOrigin: "left center",
                                   }}
                                 >
                                   {t.current}
