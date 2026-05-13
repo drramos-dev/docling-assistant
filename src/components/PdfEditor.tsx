@@ -145,6 +145,7 @@ export default function PdfEditor() {
           transform: number[];
           width: number;
           height: number;
+          fontName?: string;
         }>) {
           if (!raw.str || !raw.str.trim()) continue;
           // canvas-space transform
@@ -154,9 +155,15 @@ export default function PdfEditor() {
           const x = t[4];
           const baselineY = t[5];
           const topY = baselineY - fontH;
+          const rotationDeg = (Math.atan2(t[1], t[0]) * 180) / Math.PI;
           // pdf-space (unscaled)
           const tp = raw.transform;
           const pdfFontSize = Math.hypot(tp[2], tp[3]);
+          const pdfRotationDeg = (Math.atan2(tp[1], tp[0]) * 180) / Math.PI;
+          // pdf.js fontName lookup (font dict on page)
+          const fontStyle = (
+            (tc.styles as Record<string, { fontFamily?: string }>) || {}
+          )[(raw as { fontName?: string }).fontName || ""];
           items.push({
             id: uid(),
             page: i,
@@ -164,10 +171,14 @@ export default function PdfEditor() {
             y: topY,
             width: widthCanvas,
             height: fontH,
+            rotationDeg,
             pdfX: tp[4],
             pdfBaselineY: tp[5],
             pdfWidth: raw.width,
             pdfFontSize,
+            pdfRotationDeg,
+            fontName: fontStyle?.fontFamily,
+            source: "native",
             original: raw.str,
             current: raw.str,
           });
