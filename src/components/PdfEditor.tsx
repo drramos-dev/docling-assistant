@@ -417,14 +417,32 @@ export default function PdfEditor() {
             for (const it of textItems) {
               if (it.page === i && it.pdfjsFontId) ids.add(it.pdfjsFontId);
             }
+            const newMeta: Record<string, { bold: boolean; italic: boolean; name?: string }> = {};
             for (const id of ids) {
-              if (fontDataRef.current.has(id)) continue;
               const commonObjs = (page as unknown as { commonObjs: { has(id: string): boolean; get(id: string): unknown } }).commonObjs;
               if (!commonObjs.has(id)) continue;
-              const f = commonObjs.get(id) as { data?: Uint8Array; mimetype?: string };
-              if (f && f.data && f.data.byteLength > 0) {
+              const f = commonObjs.get(id) as {
+                data?: Uint8Array;
+                mimetype?: string;
+                bold?: boolean;
+                italic?: boolean;
+                black?: boolean;
+                name?: string;
+              };
+              if (f?.data && f.data.byteLength > 0 && !fontDataRef.current.has(id)) {
                 fontDataRef.current.set(id, f.data);
               }
+              const nm = (f?.name || "").toLowerCase();
+              const bold =
+                !!f?.bold ||
+                !!f?.black ||
+                /bold|black|heavy|semibold|demibold|extrabold/.test(nm);
+              const italic =
+                !!f?.italic || /italic|oblique/.test(nm);
+              newMeta[id] = { bold, italic, name: f?.name };
+            }
+            if (Object.keys(newMeta).length) {
+              setFontMeta((prev) => ({ ...prev, ...newMeta }));
             }
           } catch {
             /* font extraction is best-effort */
