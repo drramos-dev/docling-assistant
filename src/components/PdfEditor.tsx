@@ -736,9 +736,10 @@ export default function PdfEditor() {
                 const ni = next.findIndex((n) => n.id === cand.id);
                 if (ni >= 0) {
                   const synthId = `docling::${segIdx}`;
-                  next[ni].pdfjsFontId = synthId;
+                  const styleId = next[ni].pdfjsFontId || synthId;
                   if (seg.font_name) next[ni].fontName = seg.font_name;
-                  newMeta[synthId] = {
+                  newMeta[styleId] = {
+                    ...(fontMeta[styleId] ?? {}),
                     bold: !!seg.bold,
                     italic: !!seg.italic,
                     name: seg.font_name || undefined,
