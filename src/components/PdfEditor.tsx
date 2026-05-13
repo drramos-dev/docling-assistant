@@ -388,6 +388,25 @@ export default function PdfEditor() {
           canvas.height = viewport.height;
           const ctx = canvas.getContext("2d")!;
           await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+          // Capture embedded font bytes for faithful re-export of edited text.
+          try {
+            await page.getOperatorList();
+            const ids = new Set<string>();
+            for (const it of items) {
+              if (it.page === i && it.pdfjsFontId) ids.add(it.pdfjsFontId);
+            }
+            for (const id of ids) {
+              if (fontDataRef.current.has(id)) continue;
+              const commonObjs = (page as unknown as { commonObjs: { has(id: string): boolean; get(id: string): unknown } }).commonObjs;
+              if (!commonObjs.has(id)) continue;
+              const f = commonObjs.get(id) as { data?: Uint8Array; mimetype?: string };
+              if (f && f.data && f.data.byteLength > 0) {
+                fontDataRef.current.set(id, f.data);
+              }
+            }
+          } catch {
+            /* font extraction is best-effort */
+          }
         } catch (err) {
           console.error(`Render page ${i} failed:`, err);
         }
@@ -396,7 +415,7 @@ export default function PdfEditor() {
     return () => {
       cancelled = true;
     };
-  }, [pages]);
+  }, [pages, textItems]);
 
   const handleFile = async (file: File) => {
     const buf = new Uint8Array(await file.arrayBuffer());
