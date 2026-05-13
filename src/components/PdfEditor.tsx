@@ -736,9 +736,11 @@ export default function PdfEditor() {
                 const ni = next.findIndex((n) => n.id === cand.id);
                 if (ni >= 0) {
                   const synthId = `docling::${segIdx}`;
-                  next[ni].pdfjsFontId = synthId;
+                  const styleId = next[ni].pdfjsFontId || synthId;
+                  next[ni].pdfjsFontId = styleId;
                   if (seg.font_name) next[ni].fontName = seg.font_name;
-                  newMeta[synthId] = {
+                  newMeta[styleId] = {
+                    ...(fontMeta[styleId] ?? {}),
                     bold: !!seg.bold,
                     italic: !!seg.italic,
                     name: seg.font_name || undefined,
@@ -770,7 +772,7 @@ export default function PdfEditor() {
         toast.error("Falha ao chamar Docling — veja o card de extração");
       }
     },
-    [doclingUrl, pdfBytes, fileName, pages],
+    [doclingUrl, pdfBytes, fileName, pages, fontMeta],
   );
 
   const onPageClick = (e: React.MouseEvent<HTMLDivElement>, pageIndex: number) => {
@@ -900,20 +902,17 @@ export default function PdfEditor() {
   const exportPlan = (() => {
     const willUseOriginal: TextItem[] = [];
     const willFallback: TextItem[] = [];
-    const willSkip: TextItem[] = [];
     for (const it of editedItems) {
       const hasOriginalFont =
         !!it.pdfjsFontId &&
         (fontDataRef.current.get(it.pdfjsFontId)?.byteLength ?? 0) > 0;
       if (hasOriginalFont) {
         willUseOriginal.push(it);
-      } else if (forceOriginalFont && it.source === "native") {
-        willSkip.push(it);
       } else {
         willFallback.push(it);
       }
     }
-    return { willUseOriginal, willFallback, willSkip };
+    return { willUseOriginal, willFallback };
   })();
 
   // Signature pad handlers
@@ -1050,17 +1049,6 @@ export default function PdfEditor() {
           font = customFont;
           usedFont = "original";
           report.customFontUsed++;
-        } else if (forceOriginalFont && it.source === "native") {
-          // User asked to never substitute the original font: leave glyph untouched.
-          report.skipped++;
-          report.fallbackItems.push({
-            page: it.page,
-            text: it.original,
-            fontName: it.fontName,
-            bold: isBold,
-            italic: isItalic,
-          });
-          continue;
         } else {
           const variant = pickStdFont(it.fontName, meta);
           font = await getFont(variant);
@@ -1466,9 +1454,9 @@ export default function PdfEditor() {
               <div className="flex items-center justify-between gap-2">
                 <span
                   className="text-xs"
-                  title="Sempre reusar a fonte embutida no PDF original. Se ela não puder ser extraída, o trecho não é redesenhado (mantém o glyph original)."
+                  title="Bloqueia cor, fonte, negrito e itálico originais; somente o texto digitado muda no preview e no export."
                 >
-                  Forçar fonte original
+                  Bloquear estilo original
                 </span>
                 <input
                   type="checkbox"
@@ -1498,14 +1486,6 @@ export default function PdfEditor() {
                     </span>
                   </>
                 )}
-                {exportPlan.willSkip.length > 0 && (
-                  <>
-                    {" · "}
-                    <span className="text-rose-600">
-                      {exportPlan.willSkip.length} ignorado(s)
-                    </span>
-                  </>
-                )}
               </p>
               {exportPlan.willFallback.length > 0 && (
                 <div className="text-[11px] rounded border border-amber-300/60 bg-amber-50 text-amber-900 px-2 py-1.5 leading-snug space-y-1">
@@ -1524,24 +1504,6 @@ export default function PdfEditor() {
                     ))}
                     {exportPlan.willFallback.length > 6 && (
                       <li>+{exportPlan.willFallback.length - 6} mais…</li>
-                    )}
-                  </ul>
-                </div>
-              )}
-              {exportPlan.willSkip.length > 0 && (
-                <div className="text-[11px] rounded border border-rose-300/60 bg-rose-50 text-rose-900 px-2 py-1.5 leading-snug space-y-1">
-                  <div>
-                    "Forçar fonte original" está ativo · estes trechos não serão
-                    aplicados no PDF (glyph original mantido):
-                  </div>
-                  <ul className="max-h-28 overflow-auto space-y-0.5">
-                    {exportPlan.willSkip.slice(0, 6).map((t) => (
-                      <li key={t.id} className="truncate">
-                        · p.{t.page} "{t.original}" → "{t.current}"
-                      </li>
-                    ))}
-                    {exportPlan.willSkip.length > 6 && (
-                      <li>+{exportPlan.willSkip.length - 6} mais…</li>
                     )}
                   </ul>
                 </div>
@@ -1633,9 +1595,7 @@ export default function PdfEditor() {
               )}
               {exportReport.skipped > 0 && (
                 <div className="text-[11px] rounded border border-rose-300/60 bg-rose-50 text-rose-900 px-2 py-1.5 leading-snug">
-                  {exportReport.skipped} edição(ões) não foram aplicadas porque a
-                  fonte original não pôde ser extraída e "Forçar fonte original"
-                  está ativo.
+                  {exportReport.skipped} edição(ões) não foram aplicadas.
                 </div>
               )}
               {exportReport.mismatches.length > 0 && (
@@ -1786,17 +1746,6 @@ export default function PdfEditor() {
                           t.page === pageNum &&
                           (t.current !== t.original || editingItemId === t.id),
                       )
-                      .filter((t) => {
-                        // If we will skip this item at export (forceOriginalFont
-                        // ON and embedded font not available), DO NOT whiteout
-                        // — keep the original glyph visible.
-                        if (editingItemId === t.id) return true;
-                        if (!forceOriginalFont || t.source !== "native") return true;
-                        const hasEmbedded =
-                          !!t.pdfjsFontId &&
-                          (fontDataRef.current.get(t.pdfjsFontId)?.byteLength ?? 0) > 0;
-                        return hasEmbedded;
-                      })
                       .map((t) => (
                         <div
                           key={`whiteout-${t.id}`}
@@ -1815,15 +1764,6 @@ export default function PdfEditor() {
                           const meta = t.pdfjsFontId ? fontMeta[t.pdfjsFontId] : undefined;
                           const { fontFamily, isBold, isItalic } = getItemFontStyle(t, meta);
                           const fitScale = getPreviewFitScale(t, fontFamily, isBold, isItalic);
-                          const hasEmbedded =
-                            !!t.pdfjsFontId &&
-                            (fontDataRef.current.get(t.pdfjsFontId)?.byteLength ?? 0) > 0;
-                          const willSkip =
-                            isEdited &&
-                            !isEditing &&
-                            forceOriginalFont &&
-                            t.source === "native" &&
-                            !hasEmbedded;
                           const textColor = t.color || "#000";
                           return (
                             <div
@@ -1880,7 +1820,7 @@ export default function PdfEditor() {
                                     transformOrigin: "left center",
                                   }}
                                 />
-                              ) : willSkip ? null : isEdited ? (
+                              ) : isEdited ? (
                                 <span
                                   style={{
                                     fontSize: t.height,
