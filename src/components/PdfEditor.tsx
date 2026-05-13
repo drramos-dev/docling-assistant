@@ -84,6 +84,14 @@ type TextItem = {
   confidence?: number;
 };
 
+type FontMeta = {
+  bold: boolean;
+  italic: boolean;
+  name?: string;
+  loadedName?: string;
+  cssFamily?: string;
+};
+
 type OcrWord = {
   page: number;
   text: string;
@@ -135,6 +143,28 @@ function pickStdFont(
   return StandardFonts.Helvetica;
 }
 
+function safeFontFamilyId(id: string) {
+  return `PdfOriginal_${id.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+}
+
+function stdFontCssFamily(font: StandardFonts) {
+  const name = String(font);
+  if (/Times/i.test(name)) return "'Times New Roman', Times, serif";
+  if (/Courier/i.test(name)) return "'Courier New', Courier, monospace";
+  return "Helvetica, Arial, sans-serif";
+}
+
+function getItemFontStyle(t: TextItem, meta?: FontMeta) {
+  const inferred = pickStdFont(t.fontName, meta);
+  const isBold = meta?.bold ?? /Bold/i.test(String(inferred));
+  const isItalic = meta?.italic ?? /Italic|Oblique/i.test(String(inferred));
+  const fallbackFamily = stdFontCssFamily(inferred);
+  const fontFamily = meta?.cssFamily
+    ? `"${meta.cssFamily}", ${fallbackFamily}`
+    : fallbackFamily;
+  return { fontFamily, isBold, isItalic, inferred };
+}
+
 function getTextBoxStyle(t: TextItem): CSSProperties {
   const hasRot = Math.abs(t.rotationDeg) > 0.5;
   return {
@@ -168,17 +198,23 @@ function getWhiteoutStyle(t: TextItem, strong = false): CSSProperties {
 }
 
 let _measureCtx: CanvasRenderingContext2D | null = null;
-function measureTextWidth(text: string, fontPx: number, family = "Helvetica, Arial, sans-serif") {
+function measureTextWidth(
+  text: string,
+  fontPx: number,
+  family = "Helvetica, Arial, sans-serif",
+  bold = false,
+  italic = false,
+) {
   if (typeof document === "undefined") return text.length * fontPx * 0.55;
   if (!_measureCtx) _measureCtx = document.createElement("canvas").getContext("2d");
   if (!_measureCtx) return text.length * fontPx * 0.55;
-  _measureCtx.font = `${fontPx}px ${family}`;
+  _measureCtx.font = `${italic ? "italic " : ""}${bold ? "700 " : "400 "}${fontPx}px ${family}`;
   return _measureCtx.measureText(text).width;
 }
 
-function getPreviewFitScale(t: TextItem) {
+function getPreviewFitScale(t: TextItem, family?: string, bold?: boolean, italic?: boolean) {
   if (!t.current) return 1;
-  const measured = measureTextWidth(t.current, t.height);
+  const measured = measureTextWidth(t.current, t.height, family, bold, italic);
   if (measured <= 0) return 1;
   return Math.min(1, t.width / measured);
 }
