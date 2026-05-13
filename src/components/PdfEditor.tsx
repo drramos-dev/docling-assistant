@@ -270,12 +270,13 @@ function makeTextImage(
   const measure = document.createElement("canvas").getContext("2d")!;
   measure.font = font;
   let metrics = measure.measureText(text);
-  const measuredWidth = Math.max(1, metrics.width);
+  let measuredWidth = Math.max(1, metrics.width);
   if (measuredWidth > maxWidth) {
     drawFontSize = Math.max(1, fontSize * (maxWidth / measuredWidth));
     font = `${italic ? "italic " : ""}${bold ? "700 " : "400 "}${drawFontSize}px ${fontFamily}`;
     measure.font = font;
     metrics = measure.measureText(text);
+    measuredWidth = Math.max(1, metrics.width);
   }
   const ascent = metrics.actualBoundingBoxAscent || fontSize * 0.85;
   const descent = metrics.actualBoundingBoxDescent || fontSize * 0.25;
