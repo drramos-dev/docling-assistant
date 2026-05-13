@@ -1716,6 +1716,130 @@ export default function PdfEditor() {
                   className="size-4"
                 />
               </div>
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className="text-xs"
+                  title="Mostra no preview o id da fonte pdf.js, tamanho e baseline de cada trecho agrupado."
+                >
+                  Debug agrupamento
+                </span>
+                <input
+                  type="checkbox"
+                  checked={debugMerge}
+                  onChange={(e) => setDebugMerge(e.target.checked)}
+                  className="size-4"
+                />
+              </div>
+            </Card>
+          )}
+
+          {textItems.length > 0 && (
+            <Card className="p-3 space-y-3">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs uppercase tracking-wide text-muted-foreground">
+                  Limiares de agrupamento
+                </Label>
+                <button
+                  type="button"
+                  className="text-[10px] underline text-muted-foreground"
+                  onClick={() => setMergeThresholds(DEFAULT_MERGE_THRESHOLDS)}
+                  title="Restaurar valores padrão"
+                >
+                  reset
+                </button>
+              </div>
+              {([
+                ["gapMul", "Gap × fontSize", 0, 2, 0.05],
+                ["gapMin", "Gap mínimo (pt)", 0, 40, 1],
+                ["baselineMul", "Baseline × fontSize", 0, 1, 0.02],
+                ["baselineMin", "Baseline mínimo (pt)", 0, 10, 0.1],
+                ["sizeMul", "Tamanho × fontSize", 0, 0.5, 0.01],
+                ["sizeMin", "Tamanho mínimo (pt)", 0, 5, 0.1],
+              ] as Array<[keyof MergeThresholds, string, number, number, number]>).map(
+                ([key, label, min, max, step]) => (
+                  <div key={key} className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-muted-foreground">{label}</span>
+                      <span className="tabular-nums">{mergeThresholds[key].toFixed(2)}</span>
+                    </div>
+                    <Slider
+                      value={[mergeThresholds[key]]}
+                      min={min}
+                      max={max}
+                      step={step}
+                      onValueChange={(v) =>
+                        setMergeThresholds((t) => ({ ...t, [key]: v[0] }))
+                      }
+                    />
+                  </div>
+                ),
+              )}
+              <button
+                type="button"
+                className="w-full text-xs px-2 py-1.5 rounded bg-primary text-primary-foreground"
+                onClick={() => {
+                  const raw = rawPageRunsRef.current;
+                  if (!raw || Object.keys(raw).length === 0) {
+                    toast.error("Nenhum PDF carregado");
+                    return;
+                  }
+                  const edits = textItems.filter((t) => t.current !== t.original).length;
+                  const { items, log } = recomputeNativeFromRaw(raw, mergeThresholds);
+                  setTextItems(items);
+                  setMergeLog(log);
+                  toast.success(
+                    `Agrupamento reaplicado${edits > 0 ? ` (${edits} edição(ões) descartada(s))` : ""}`,
+                  );
+                }}
+              >
+                Reaplicar agrupamento
+              </button>
+              <p className="text-[10px] text-muted-foreground leading-snug">
+                Reaplicar usa as runs originais do pdf.js e descarta edições do
+                texto detectado. Ajuste e teste com PDFs problemáticos.
+              </p>
+            </Card>
+          )}
+
+          {mergeLog.length > 0 && (
+            <Card className="p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs uppercase tracking-wide text-muted-foreground">
+                  Log de runs por página
+                </Label>
+                <button
+                  type="button"
+                  className="text-[10px] underline text-muted-foreground"
+                  onClick={() => {
+                    const blob = new Blob([JSON.stringify(mergeLog, null, 2)], {
+                      type: "application/json",
+                    });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = `${fileName || "pdf"}-merge-log.json`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                >
+                  baixar JSON
+                </button>
+              </div>
+              <ul className="text-[11px] space-y-1 max-h-40 overflow-auto">
+                {mergeLog.map((p) => (
+                  <li key={p.page} className="flex justify-between gap-2 tabular-nums">
+                    <span>p.{p.page}</span>
+                    <span className="text-muted-foreground">
+                      {p.rawCount} → {p.mergedCount}
+                      {p.merges.length > 0 ? ` · ${p.merges.length} merges` : ""}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-[10px] text-muted-foreground leading-snug">
+                JSON inclui texto, métricas (fontSize, baseline, gap) e bbox de
+                cada run antes e depois do merge.
+              </p>
             </Card>
           )}
 
