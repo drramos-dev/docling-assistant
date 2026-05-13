@@ -1224,11 +1224,56 @@ export default function PdfEditor() {
                 )}
               </p>
               {exportReport.fallbackUsed > 0 && !forceOriginalFont && (
-                <div className="text-[11px] rounded border border-amber-300/60 bg-amber-50 text-amber-900 px-2 py-1.5 leading-snug">
-                  Não foi possível extrair a fonte original de{" "}
-                  {exportReport.fallbackUsed} trecho(s); foi usada uma fonte padrão
-                  (Helvetica/Times/Courier) como substituta. Ative "Forçar fonte
-                  original" para impedir substituições.
+                <div className="text-[11px] rounded border border-amber-300/60 bg-amber-50 text-amber-900 px-2 py-1.5 leading-snug space-y-1">
+                  <div>
+                    Não foi possível extrair a fonte original de{" "}
+                    {exportReport.fallbackUsed} trecho(s); foi usada uma variante
+                    padrão equivalente:
+                  </div>
+                  <ul className="max-h-28 overflow-auto space-y-0.5">
+                    {exportReport.fallbackItems
+                      .filter((f) => f.variant)
+                      .slice(0, 6)
+                      .map((f, i) => (
+                        <li key={i} className="truncate">
+                          · p.{f.page} "{f.text}" →{" "}
+                          <span className="font-medium">{f.variant}</span>
+                          {(f.bold || f.italic) && (
+                            <span className="text-amber-700/80">
+                              {" "}
+                              · {f.bold ? "bold" : ""}
+                              {f.bold && f.italic ? "+" : ""}
+                              {f.italic ? "italic" : ""}
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              )}
+              {exportReport.boldMismatches.length > 0 && (
+                <div className="space-y-1">
+                  <p className="text-[11px] font-medium text-muted-foreground">
+                    Divergências em trechos em negrito:
+                  </p>
+                  <ul className="text-[11px] space-y-1 max-h-40 overflow-auto">
+                    {exportReport.boldMismatches.slice(0, 8).map((m, i) => (
+                      <li
+                        key={i}
+                        className="rounded border border-amber-300/60 bg-amber-50 text-amber-900 px-2 py-1 leading-snug"
+                      >
+                        <div className="truncate font-semibold">
+                          p.{m.page} · "{m.current}"
+                        </div>
+                        <div>{m.reason}</div>
+                      </li>
+                    ))}
+                    {exportReport.boldMismatches.length > 8 && (
+                      <li className="text-muted-foreground">
+                        +{exportReport.boldMismatches.length - 8} mais…
+                      </li>
+                    )}
+                  </ul>
                 </div>
               )}
               {exportReport.skipped > 0 && (
