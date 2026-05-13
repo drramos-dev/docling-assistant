@@ -142,11 +142,12 @@ function getTextBoxStyle(t: TextItem): CSSProperties {
   };
 }
 
-function getWhiteoutStyle(t: TextItem): CSSProperties {
+function getWhiteoutStyle(t: TextItem, strong = false): CSSProperties {
   const hasRot = Math.abs(t.rotationDeg) > 0.5;
-  const padX = Math.max(1, t.height * 0.14);
-  const padTop = Math.max(1, t.height * 0.18);
-  const padBottom = Math.max(2, t.height * 0.26);
+  const k = strong ? 1.6 : 1;
+  const padX = Math.max(1, t.height * 0.14 * k);
+  const padTop = Math.max(1, t.height * 0.22 * k);
+  const padBottom = Math.max(2, t.height * 0.32 * k);
   return {
     position: "absolute",
     left: t.x - padX,
@@ -160,9 +161,20 @@ function getWhiteoutStyle(t: TextItem): CSSProperties {
   };
 }
 
+let _measureCtx: CanvasRenderingContext2D | null = null;
+function measureTextWidth(text: string, fontPx: number, family = "Helvetica, Arial, sans-serif") {
+  if (typeof document === "undefined") return text.length * fontPx * 0.55;
+  if (!_measureCtx) _measureCtx = document.createElement("canvas").getContext("2d");
+  if (!_measureCtx) return text.length * fontPx * 0.55;
+  _measureCtx.font = `${fontPx}px ${family}`;
+  return _measureCtx.measureText(text).width;
+}
+
 function getPreviewFitScale(t: TextItem) {
-  const estimatedWidth = Math.max(1, t.current.length * t.height * 0.56);
-  return Math.min(1, t.width / estimatedWidth);
+  if (!t.current) return 1;
+  const measured = measureTextWidth(t.current, t.height);
+  if (measured <= 0) return 1;
+  return Math.min(1, t.width / measured);
 }
 
 function buildOcrItem(
