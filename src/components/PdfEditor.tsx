@@ -215,10 +215,14 @@ function measureTextWidth(
 
 function getPreviewFitScale(t: TextItem, family?: string, bold?: boolean, italic?: boolean) {
   if (!t.current) return 1;
-  void family;
-  void bold;
-  void italic;
-  return 1;
+  const measured = measureTextWidth(t.current, t.height, family, bold, italic);
+  if (measured <= 0 || measured <= t.width) return 1;
+  return Math.max(0.2, t.width / measured);
+}
+
+function hasOriginalStyle(t: TextItem, meta?: FontMeta, fontBytes?: Uint8Array) {
+  if (t.source !== "native") return false;
+  return !!meta?.cssFamily || !!fontBytes?.byteLength;
 }
 
 function makeTextImage(
@@ -232,12 +236,18 @@ function makeTextImage(
 ) {
   const scale = 4;
   const pad = Math.max(0.5, fontSize * 0.08);
-  const font = `${italic ? "italic " : ""}${bold ? "700 " : "400 "}${fontSize}px ${fontFamily}`;
+  let drawFontSize = fontSize;
+  let font = `${italic ? "italic " : ""}${bold ? "700 " : "400 "}${drawFontSize}px ${fontFamily}`;
   const measure = document.createElement("canvas").getContext("2d")!;
   measure.font = font;
-  const metrics = measure.measureText(text);
+  let metrics = measure.measureText(text);
   const measuredWidth = Math.max(1, metrics.width);
-  void maxWidth;
+  if (measuredWidth > maxWidth) {
+    drawFontSize = Math.max(1, fontSize * (maxWidth / measuredWidth));
+    font = `${italic ? "italic " : ""}${bold ? "700 " : "400 "}${drawFontSize}px ${fontFamily}`;
+    measure.font = font;
+    metrics = measure.measureText(text);
+  }
   const ascent = metrics.actualBoundingBoxAscent || fontSize * 0.85;
   const descent = metrics.actualBoundingBoxDescent || fontSize * 0.25;
   const width = Math.max(1, measuredWidth + pad * 2);
@@ -939,10 +949,9 @@ export default function PdfEditor() {
     const willUseOriginal: TextItem[] = [];
     const willFallback: TextItem[] = [];
     for (const it of editedItems) {
-      const hasOriginalFont =
-        !!it.pdfjsFontId &&
-        (fontDataRef.current.get(it.pdfjsFontId)?.byteLength ?? 0) > 0;
-      if (hasOriginalFont) {
+      const meta = it.pdfjsFontId ? fontMeta[it.pdfjsFontId] : undefined;
+      const fontBytes = it.pdfjsFontId ? fontDataRef.current.get(it.pdfjsFontId) : undefined;
+      if (hasOriginalStyle(it, meta, fontBytes)) {
         willUseOriginal.push(it);
       } else {
         willFallback.push(it);
@@ -1079,6 +1088,18 @@ export default function PdfEditor() {
         const isBold = !!meta?.bold;
         const isItalic = !!meta?.italic;
         const angle = it.pdfRotationDeg;
+        const fontBytes = it.pdfjsFontId ? fontDataRef.current.get(it.pdfjsFontId) : undefined;
+        if (forceOriginalFont && !hasOriginalStyle(it, meta, fontBytes)) {
+          report.skipped++;
+          report.fallbackItems.push({
+            page: it.page,
+            text: it.original,
+            fontName: it.fontName,
+            bold: isBold,
+            italic: isItalic,
+          });
+          continue;
+        }
         const customFont = forceOriginalFont ? await getCustomFont(it.pdfjsFontId) : null;
         let font: PDFFont;
         let usedFont: "original" | "fallback";
@@ -1169,6 +1190,10 @@ export default function PdfEditor() {
         // Draw replacement text with the same font size/style as the original.
         let drawSize = it.pdfFontSize;
         if (!it.current) continue;
+        const measuredAtOriginalSize = font.widthOfTextAtSize(it.current, drawSize);
+        if (measuredAtOriginalSize > it.pdfWidth && measuredAtOriginalSize > 0) {
+          drawSize = Math.max(1, drawSize * (it.pdfWidth / measuredAtOriginalSize));
+        }
         // Verify metrics: same font size as original and width within tolerance
         const finalMeasured = font.widthOfTextAtSize(it.current, drawSize);
         const expected =
@@ -1552,8 +1577,8 @@ export default function PdfEditor() {
                 {exportPlan.willFallback.length > 0 && (
                   <>
                     {" · "}
-                    <span className="text-amber-600">
-                      {exportPlan.willFallback.length} substituído(s)
+                    <span className="text-rose-600">
+                      {exportPlan.willFallback.length} bloqueado(s)
                     </span>
                   </>
                 )}
@@ -1561,8 +1586,8 @@ export default function PdfEditor() {
               {exportPlan.willFallback.length > 0 && (
                 <div className="text-[11px] rounded border border-amber-300/60 bg-amber-50 text-amber-900 px-2 py-1.5 leading-snug space-y-1">
                   <div>
-                    Estes trechos serão redesenhados com fonte padrão (a original
-                    não pôde ser extraída):
+                    Estes trechos não serão editados/exportados enquanto a fonte original
+                    não for identificada:
                   </div>
                   <ul className="max-h-28 overflow-auto space-y-0.5">
                     {exportPlan.willFallback.slice(0, 6).map((t) => (
@@ -1606,7 +1631,7 @@ export default function PdfEditor() {
                     {" "}
                     ·{" "}
                     <span className="text-rose-600">
-                      {exportReport.skipped} ignorado(s)
+                      {exportReport.skipped} bloqueado(s)
                     </span>
                   </>
                 )}
@@ -1666,7 +1691,7 @@ export default function PdfEditor() {
               )}
               {exportReport.skipped > 0 && (
                 <div className="text-[11px] rounded border border-rose-300/60 bg-rose-50 text-rose-900 px-2 py-1.5 leading-snug">
-                  {exportReport.skipped} edição(ões) não foram aplicadas.
+                  {exportReport.skipped} edição(ões) foram bloqueadas porque a fonte original não foi identificada.
                 </div>
               )}
               {exportReport.mismatches.length > 0 && (
@@ -1817,6 +1842,12 @@ export default function PdfEditor() {
                           t.page === pageNum &&
                           (t.current !== t.original || editingItemId === t.id),
                       )
+                      .filter((t) => {
+                        if (!forceOriginalFont || t.source !== "native") return true;
+                        const meta = t.pdfjsFontId ? fontMeta[t.pdfjsFontId] : undefined;
+                        const fontBytes = t.pdfjsFontId ? fontDataRef.current.get(t.pdfjsFontId) : undefined;
+                        return hasOriginalStyle(t, meta, fontBytes);
+                      })
                       .map((t) => (
                         <div
                           key={`whiteout-${t.id}`}
@@ -1833,8 +1864,14 @@ export default function PdfEditor() {
                           const isEdited = t.current !== t.original;
                           const isEditing = editingItemId === t.id;
                           const meta = t.pdfjsFontId ? fontMeta[t.pdfjsFontId] : undefined;
+                          const canEditOriginal = hasOriginalStyle(
+                            t,
+                            meta,
+                            t.pdfjsFontId ? fontDataRef.current.get(t.pdfjsFontId) : undefined,
+                          );
                           const { fontFamily, isBold, isItalic } = getItemFontStyle(t, meta);
                           const fitScale = getPreviewFitScale(t, fontFamily, isBold, isItalic);
+                          const fittedFontSize = t.height * fitScale;
                           const textColor = t.color || "#000";
                           return (
                             <div
@@ -1842,6 +1879,10 @@ export default function PdfEditor() {
                               onClick={(e) => {
                                 e.stopPropagation();
                                 if (tool !== "select") return;
+                                if (forceOriginalFont && t.source === "native" && !canEditOriginal) {
+                                  toast.error("Fonte original não identificada — use Docling ou outro PDF antes de editar este trecho.");
+                                  return;
+                                }
                                 setEditingItemId(t.id);
                               }}
                               style={{
@@ -1881,20 +1922,18 @@ export default function PdfEditor() {
                                   }}
                                   className="w-full h-full bg-white outline-none border-none p-0 m-0"
                                   style={{
-                                    fontSize: t.height,
+                                    fontSize: fittedFontSize,
                                     lineHeight: 1,
                                     color: textColor,
                                     fontFamily,
                                     fontWeight: isBold ? 700 : 400,
                                     fontStyle: isItalic ? "italic" : "normal",
-                                     transform: `scaleX(${fitScale})`,
-                                    transformOrigin: "left center",
                                   }}
                                 />
                               ) : isEdited ? (
                                 <span
                                   style={{
-                                    fontSize: t.height,
+                                    fontSize: fittedFontSize,
                                     lineHeight: 1,
                                     color: textColor,
                                     fontFamily,
@@ -1902,8 +1941,6 @@ export default function PdfEditor() {
                                     fontStyle: isItalic ? "italic" : "normal",
                                     whiteSpace: "pre",
                                     display: "inline-block",
-                                     transform: `scaleX(${fitScale})`,
-                                    transformOrigin: "left center",
                                   }}
                                 >
                                   {t.current}
