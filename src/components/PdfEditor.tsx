@@ -82,6 +82,7 @@ type TextItem = {
   original: string;
   current: string;
   confidence?: number;
+  color?: string; // hex, sampled from the original render
 };
 
 type FontMeta = {
@@ -485,6 +486,63 @@ export default function PdfEditor() {
           canvas.height = viewport.height;
           const ctx = canvas.getContext("2d")!;
           await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+          // Sample original text color from the rendered canvas for each
+          // native TextItem on this page. We scan the bbox and pick the
+          // darkest non-near-white pixel — that's the glyph color.
+          try {
+            const colorUpdates: Record<string, string> = {};
+            const w = canvas.width;
+            const h = canvas.height;
+            const items = textItems.filter((t) => t.page === i && t.source === "native" && !t.color);
+            for (const it of items) {
+              const x0 = Math.max(0, Math.floor(it.x));
+              const y0 = Math.max(0, Math.floor(it.y));
+              const x1 = Math.min(w, Math.ceil(it.x + it.width));
+              const y1 = Math.min(h, Math.ceil(it.y + it.height));
+              const bw = x1 - x0;
+              const bh = y1 - y0;
+              if (bw <= 1 || bh <= 1) continue;
+              let img: ImageData;
+              try {
+                img = ctx.getImageData(x0, y0, bw, bh);
+              } catch {
+                continue;
+              }
+              const d = img.data;
+              // accumulate the darkest colored pixel
+              let bestLum = 256;
+              let br = 0, bg = 0, bb = 0;
+              let found = false;
+              for (let p = 0; p < d.length; p += 4) {
+                const a = d[p + 3];
+                if (a < 128) continue;
+                const r = d[p], g = d[p + 1], b = d[p + 2];
+                // ignore near-white (page background)
+                if (r > 240 && g > 240 && b > 240) continue;
+                const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+                if (lum < bestLum) {
+                  bestLum = lum; br = r; bg = g; bb = b; found = true;
+                }
+              }
+              if (found) {
+                const hex =
+                  "#" +
+                  [br, bg, bb]
+                    .map((v) => v.toString(16).padStart(2, "0"))
+                    .join("");
+                colorUpdates[it.id] = hex;
+              }
+            }
+            if (Object.keys(colorUpdates).length) {
+              setTextItems((arr) =>
+                arr.map((t) =>
+                  colorUpdates[t.id] ? { ...t, color: colorUpdates[t.id] } : t,
+                ),
+              );
+            }
+          } catch {
+            /* color sampling is best-effort */
+          }
           // Capture embedded font bytes for faithful re-export of edited text.
           try {
             await page.getOperatorList();
@@ -1097,12 +1155,13 @@ export default function PdfEditor() {
             });
           }
         }
+        const drawColor = it.color ? hexToRgb(it.color) : { r: 0, g: 0, b: 0 };
         page.drawText(it.current, {
           x: it.pdfX,
           y: it.pdfBaselineY,
           size: drawSize,
           font,
-          color: rgb(0, 0, 0),
+          color: rgb(drawColor.r, drawColor.g, drawColor.b),
           rotate: degrees(angle),
         });
       }
@@ -1727,6 +1786,17 @@ export default function PdfEditor() {
                           t.page === pageNum &&
                           (t.current !== t.original || editingItemId === t.id),
                       )
+                      .filter((t) => {
+                        // If we will skip this item at export (forceOriginalFont
+                        // ON and embedded font not available), DO NOT whiteout
+                        // — keep the original glyph visible.
+                        if (editingItemId === t.id) return true;
+                        if (!forceOriginalFont || t.source !== "native") return true;
+                        const hasEmbedded =
+                          !!t.pdfjsFontId &&
+                          (fontDataRef.current.get(t.pdfjsFontId)?.byteLength ?? 0) > 0;
+                        return hasEmbedded;
+                      })
                       .map((t) => (
                         <div
                           key={`whiteout-${t.id}`}
@@ -1745,6 +1815,16 @@ export default function PdfEditor() {
                           const meta = t.pdfjsFontId ? fontMeta[t.pdfjsFontId] : undefined;
                           const { fontFamily, isBold, isItalic } = getItemFontStyle(t, meta);
                           const fitScale = getPreviewFitScale(t, fontFamily, isBold, isItalic);
+                          const hasEmbedded =
+                            !!t.pdfjsFontId &&
+                            (fontDataRef.current.get(t.pdfjsFontId)?.byteLength ?? 0) > 0;
+                          const willSkip =
+                            isEdited &&
+                            !isEditing &&
+                            forceOriginalFont &&
+                            t.source === "native" &&
+                            !hasEmbedded;
+                          const textColor = t.color || "#000";
                           return (
                             <div
                               key={t.id}
@@ -1792,7 +1872,7 @@ export default function PdfEditor() {
                                   style={{
                                     fontSize: t.height,
                                     lineHeight: 1,
-                                    color: "#000",
+                                    color: textColor,
                                     fontFamily,
                                     fontWeight: isBold ? 700 : 400,
                                     fontStyle: isItalic ? "italic" : "normal",
@@ -1800,12 +1880,12 @@ export default function PdfEditor() {
                                     transformOrigin: "left center",
                                   }}
                                 />
-                              ) : isEdited ? (
+                              ) : willSkip ? null : isEdited ? (
                                 <span
                                   style={{
                                     fontSize: t.height,
                                     lineHeight: 1,
-                                    color: "#000",
+                                    color: textColor,
                                     fontFamily,
                                     fontWeight: isBold ? 700 : 400,
                                     fontStyle: isItalic ? "italic" : "normal",
