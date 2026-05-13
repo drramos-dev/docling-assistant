@@ -2133,7 +2133,11 @@ export default function PdfEditor() {
                           );
                           const { fontFamily, isBold, isItalic } = getItemFontStyle(t, meta);
                           const fitScale = getPreviewFitScale(t, fontFamily, isBold, isItalic);
-                          const fittedFontSize = t.height * fitScale;
+                          // pdf.js reports glyph cap-height in `height`; CSS
+                          // font-size sets the em box, which is ~1.35x the
+                          // cap-height. Scale up so the replacement glyphs
+                          // match the visual size of the original text.
+                          const fittedFontSize = t.height * fitScale * 1.35;
                           const textColor = t.color || "#000";
                           return (
                             <div
