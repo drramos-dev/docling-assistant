@@ -339,6 +339,32 @@ export default function PdfEditor() {
       const helv = await doc.embedFont(StandardFonts.Helvetica);
       const docPages = doc.getPages();
 
+      // 1. Apply edited existing text: whiteout + redraw
+      for (const it of textItems) {
+        if (it.current === it.original) continue;
+        const page = docPages[it.page - 1];
+        if (!page) continue;
+        // Cover original text with white rectangle (slightly padded)
+        const pad = it.pdfFontSize * 0.15;
+        page.drawRectangle({
+          x: it.pdfX - pad,
+          y: it.pdfBaselineY - it.pdfFontSize * 0.25,
+          width: it.pdfWidth + pad * 2,
+          height: it.pdfFontSize * 1.2,
+          color: rgb(1, 1, 1),
+          borderWidth: 0,
+        });
+        // Draw new text at same baseline / size
+        page.drawText(it.current, {
+          x: it.pdfX,
+          y: it.pdfBaselineY,
+          size: it.pdfFontSize,
+          font: helv,
+          color: rgb(0, 0, 0),
+        });
+      }
+
+      // 2. Overlay annotations (new text + signatures)
       for (const ann of annotations) {
         const page = docPages[ann.page - 1];
         if (!page) continue;
