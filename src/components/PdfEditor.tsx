@@ -1842,6 +1842,12 @@ export default function PdfEditor() {
                           t.page === pageNum &&
                           (t.current !== t.original || editingItemId === t.id),
                       )
+                      .filter((t) => {
+                        if (!forceOriginalFont || t.source !== "native") return true;
+                        const meta = t.pdfjsFontId ? fontMeta[t.pdfjsFontId] : undefined;
+                        const fontBytes = t.pdfjsFontId ? fontDataRef.current.get(t.pdfjsFontId) : undefined;
+                        return hasOriginalStyle(t, meta, fontBytes);
+                      })
                       .map((t) => (
                         <div
                           key={`whiteout-${t.id}`}
