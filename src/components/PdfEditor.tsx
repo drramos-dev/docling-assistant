@@ -156,7 +156,7 @@ function stdFontCssFamily(font: StandardFonts) {
 }
 
 function getItemFontStyle(t: TextItem, meta?: FontMeta) {
-  const inferred = pickStdFont(t.fontName, meta);
+  const inferred = pickStdFont(meta?.name || t.fontName, meta);
   const isBold = meta?.bold ?? /Bold/i.test(String(inferred));
   const isItalic = meta?.italic ?? /Italic|Oblique/i.test(String(inferred));
   const fallbackFamily = stdFontCssFamily(inferred);
@@ -215,9 +215,44 @@ function measureTextWidth(
 
 function getPreviewFitScale(t: TextItem, family?: string, bold?: boolean, italic?: boolean) {
   if (!t.current) return 1;
-  const measured = measureTextWidth(t.current, t.height, family, bold, italic);
-  if (measured <= 0) return 1;
-  return Math.min(1, t.width / measured);
+  void family;
+  void bold;
+  void italic;
+  return 1;
+}
+
+function makeTextImage(
+  text: string,
+  fontSize: number,
+  maxWidth: number,
+  fontFamily: string,
+  bold: boolean,
+  italic: boolean,
+  color: string,
+) {
+  const scale = 4;
+  const pad = Math.max(0.5, fontSize * 0.08);
+  const font = `${italic ? "italic " : ""}${bold ? "700 " : "400 "}${fontSize}px ${fontFamily}`;
+  const measure = document.createElement("canvas").getContext("2d")!;
+  measure.font = font;
+  const metrics = measure.measureText(text);
+  const measuredWidth = Math.max(1, metrics.width);
+  void maxWidth;
+  const ascent = metrics.actualBoundingBoxAscent || fontSize * 0.85;
+  const descent = metrics.actualBoundingBoxDescent || fontSize * 0.25;
+  const width = Math.max(1, measuredWidth + pad * 2);
+  const height = Math.max(1, ascent + descent + pad * 2);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(width * scale);
+  canvas.height = Math.ceil(height * scale);
+  const ctx = canvas.getContext("2d")!;
+  ctx.scale(scale, scale);
+  ctx.font = font;
+  ctx.fillStyle = color;
+  ctx.textBaseline = "alphabetic";
+  ctx.translate(pad, pad + ascent);
+  ctx.fillText(text, 0, 0);
+  return { dataUrl: canvas.toDataURL("image/png"), width, height, baselineOffset: pad + ascent, leftPad: pad };
 }
 
 function buildOcrItem(
@@ -561,14 +596,15 @@ export default function PdfEditor() {
                 italic?: boolean;
                 black?: boolean;
                 name?: string;
+                loadedName?: string;
               };
-              let cssFamily: string | undefined;
+              let cssFamily = f?.loadedName;
               if (f?.data && f.data.byteLength > 0) {
                 const bytes = new Uint8Array(f.data);
                 if (!fontDataRef.current.has(id)) {
                   fontDataRef.current.set(id, bytes);
                 }
-                if (typeof FontFace !== "undefined" && "fonts" in document) {
+                if (!cssFamily && typeof FontFace !== "undefined" && "fonts" in document) {
                   const loadedName = safeFontFamilyId(id);
                   cssFamily = loadedName;
                   if (!loadedFontFacesRef.current.has(loadedName)) {
@@ -1042,13 +1078,56 @@ export default function PdfEditor() {
         const meta = it.pdfjsFontId ? fontMeta[it.pdfjsFontId] : undefined;
         const isBold = !!meta?.bold;
         const isItalic = !!meta?.italic;
-        const customFont = await getCustomFont(it.pdfjsFontId);
+        const angle = it.pdfRotationDeg;
+        const customFont = forceOriginalFont ? await getCustomFont(it.pdfjsFontId) : null;
         let font: PDFFont;
         let usedFont: "original" | "fallback";
         if (customFont) {
           font = customFont;
           usedFont = "original";
           report.customFontUsed++;
+        } else if (forceOriginalFont && meta?.cssFamily && typeof document !== "undefined") {
+          const rad = (angle * Math.PI) / 180;
+          const cos = Math.cos(rad);
+          const sin = Math.sin(rad);
+          const ascent = it.pdfFontSize * 0.85;
+          const descent = it.pdfFontSize * 0.32;
+          const k = replaceMode ? 1.6 : 1;
+          const padAlong = Math.max(0.8, it.pdfFontSize * 0.16 * k);
+          const padTop = Math.max(0.8, it.pdfFontSize * 0.18 * k);
+          const padBottom = Math.max(0.8, it.pdfFontSize * 0.12 * k);
+          const localX = -padAlong;
+          const localY = -(descent + padBottom);
+          page.drawRectangle({
+            x: it.pdfX + localX * cos - localY * sin,
+            y: it.pdfBaselineY + localX * sin + localY * cos,
+            width: it.pdfWidth + padAlong * 2,
+            height: ascent + descent + padTop + padBottom,
+            color: rgb(1, 1, 1),
+            borderWidth: 0,
+            rotate: degrees(angle),
+          });
+          const drawColor = it.color || "#000000";
+          const { fontFamily, isBold: previewBold, isItalic: previewItalic } = getItemFontStyle(it, meta);
+          const raster = makeTextImage(
+            it.current,
+            it.pdfFontSize,
+            it.pdfWidth,
+            fontFamily,
+            previewBold,
+            previewItalic,
+            drawColor,
+          );
+          const png = await doc.embedPng(raster.dataUrl);
+          page.drawImage(png, {
+            x: it.pdfX - raster.leftPad,
+            y: it.pdfBaselineY - (raster.height - raster.baselineOffset),
+            width: raster.width,
+            height: raster.height,
+            rotate: degrees(angle),
+          });
+          report.customFontUsed++;
+          continue;
         } else {
           const variant = pickStdFont(it.fontName, meta);
           font = await getFont(variant);
@@ -1063,7 +1142,6 @@ export default function PdfEditor() {
             variant,
           });
         }
-        const angle = it.pdfRotationDeg;
         const rad = (angle * Math.PI) / 180;
         const cos = Math.cos(rad);
         const sin = Math.sin(rad);
@@ -1088,15 +1166,8 @@ export default function PdfEditor() {
           borderWidth: 0,
           rotate: degrees(angle),
         });
-        // Draw replacement text scaled to fit the original glyph run width using the
-        // embedded font's real metrics — keeps size/rotation faithful to the original.
+        // Draw replacement text with the same font size/style as the original.
         let drawSize = it.pdfFontSize;
-        if (it.current.length > 0) {
-          const measured = font.widthOfTextAtSize(it.current, drawSize);
-          if (measured > it.pdfWidth && measured > 0) {
-            drawSize = drawSize * (it.pdfWidth / measured);
-          }
-        }
         if (!it.current) continue;
         // Verify metrics: same font size as original and width within tolerance
         const finalMeasured = font.widthOfTextAtSize(it.current, drawSize);
