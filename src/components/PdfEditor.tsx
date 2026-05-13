@@ -984,9 +984,16 @@ export default function PdfEditor() {
                     />
                     {/* Whiteout preview for edited original text */}
                     {allTextItems
-                      .filter((t) => t.page === pageNum && t.current !== t.original)
+                      .filter(
+                        (t) =>
+                          t.page === pageNum &&
+                          (t.current !== t.original || editingItemId === t.id),
+                      )
                       .map((t) => (
-                        <div key={`whiteout-${t.id}`} style={getWhiteoutStyle(t)} />
+                        <div
+                          key={`whiteout-${t.id}`}
+                          style={getWhiteoutStyle(t, replaceMode)}
+                        />
                       ))}
                     {/* Editable existing text layer */}
                     {showEditLayer &&
