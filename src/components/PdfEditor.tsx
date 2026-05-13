@@ -547,9 +547,29 @@ export default function PdfEditor() {
           )}
 
           <p className="text-[11px] text-muted-foreground leading-relaxed px-1">
-            Dica: clique em "Texto" e depois na página para inserir. Arraste qualquer item para
-            reposicionar. Tudo acontece no seu navegador — nada é enviado.
+            Clique em qualquer texto do PDF para editá-lo (cobre o original e redesenha).
+            Use "Texto" para inserir texto novo. Tudo no navegador — nada é enviado.
           </p>
+
+          {textItems.length > 0 && (
+            <Card className="p-3 space-y-2">
+              <Label className="text-xs uppercase tracking-wide text-muted-foreground">
+                Texto detectado
+              </Label>
+              <p className="text-[11px] text-muted-foreground">
+                {textItems.length} trechos · {textItems.filter((t) => t.current !== t.original).length} editado(s)
+              </p>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs">Mostrar áreas</span>
+                <input
+                  type="checkbox"
+                  checked={showEditLayer}
+                  onChange={(e) => setShowEditLayer(e.target.checked)}
+                  className="size-4"
+                />
+              </div>
+            </Card>
+          )}
         </aside>
 
         {/* Canvas area */}
