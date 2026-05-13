@@ -805,15 +805,14 @@ export default function PdfEditor() {
             Use "Texto" para inserir texto novo. Tudo no navegador — nada é enviado.
           </p>
 
-          {textItems.length > 0 && (
+          {(textItems.length > 0 || ocrItems.length > 0) && (
             <Card className="p-3 space-y-2">
               <Label className="text-xs uppercase tracking-wide text-muted-foreground">
                 Texto detectado
               </Label>
               <p className="text-[11px] text-muted-foreground">
-                {textItems.filter((t) => t.source === "native").length} nativos ·{" "}
-                {textItems.filter((t) => t.source === "ocr").length} OCR ·{" "}
-                {textItems.filter((t) => t.current !== t.original).length} editado(s)
+                {textItems.length} nativos · {ocrItems.length} OCR ·{" "}
+                {allTextItems.filter((t) => t.current !== t.original).length} editado(s)
               </p>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs">Mostrar áreas</span>
@@ -821,6 +820,40 @@ export default function PdfEditor() {
                   type="checkbox"
                   checked={showEditLayer}
                   onChange={(e) => setShowEditLayer(e.target.checked)}
+                  className="size-4"
+                />
+              </div>
+            </Card>
+          )}
+
+          {ocrWords.length > 0 && (
+            <Card className="p-3 space-y-3">
+              <Label className="text-xs uppercase tracking-wide text-muted-foreground">
+                Filtros OCR
+              </Label>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span>Confiança mínima</span>
+                  <span className="text-muted-foreground">{ocrMinConfidence}%</span>
+                </div>
+                <Slider
+                  value={[ocrMinConfidence]}
+                  min={0}
+                  max={100}
+                  step={1}
+                  onValueChange={(v) => setOcrMinConfidence(v[0])}
+                />
+                <p className="text-[10px] text-muted-foreground">
+                  {ocrWords.filter((w) => w.confidence >= ocrMinConfidence).length} /{" "}
+                  {ocrWords.length} palavras incluídas
+                </p>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs">Agrupar em linhas</span>
+                <input
+                  type="checkbox"
+                  checked={groupOcrLines}
+                  onChange={(e) => setGroupOcrLines(e.target.checked)}
                   className="size-4"
                 />
               </div>
