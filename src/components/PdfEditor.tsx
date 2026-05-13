@@ -1577,8 +1577,8 @@ export default function PdfEditor() {
                 {exportPlan.willFallback.length > 0 && (
                   <>
                     {" · "}
-                    <span className="text-amber-600">
-                      {exportPlan.willFallback.length} substituído(s)
+                    <span className="text-rose-600">
+                      {exportPlan.willFallback.length} bloqueado(s)
                     </span>
                   </>
                 )}
@@ -1586,8 +1586,8 @@ export default function PdfEditor() {
               {exportPlan.willFallback.length > 0 && (
                 <div className="text-[11px] rounded border border-amber-300/60 bg-amber-50 text-amber-900 px-2 py-1.5 leading-snug space-y-1">
                   <div>
-                    Estes trechos serão redesenhados com fonte padrão (a original
-                    não pôde ser extraída):
+                    Estes trechos não serão editados/exportados enquanto a fonte original
+                    não for identificada:
                   </div>
                   <ul className="max-h-28 overflow-auto space-y-0.5">
                     {exportPlan.willFallback.slice(0, 6).map((t) => (
