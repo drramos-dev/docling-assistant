@@ -260,8 +260,24 @@ export default function PdfEditor() {
       ratio: number;
       rotation: number;
       usedFont: "original" | "fallback";
+      bold?: boolean;
+      italic?: boolean;
     }>;
-    fallbackItems: Array<{ page: number; text: string; fontName?: string }>;
+    fallbackItems: Array<{
+      page: number;
+      text: string;
+      fontName?: string;
+      bold?: boolean;
+      italic?: boolean;
+      variant?: string;
+    }>;
+    boldMismatches: Array<{
+      page: number;
+      original: string;
+      current: string;
+      reason: string;
+      rotation: number;
+    }>;
   };
   const [exportReport, setExportReport] = useState<ExportReport | null>(null);
 
