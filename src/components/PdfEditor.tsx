@@ -704,7 +704,9 @@ export default function PdfEditor() {
                 Texto detectado
               </Label>
               <p className="text-[11px] text-muted-foreground">
-                {textItems.length} trechos · {textItems.filter((t) => t.current !== t.original).length} editado(s)
+                {textItems.filter((t) => t.source === "native").length} nativos ·{" "}
+                {textItems.filter((t) => t.source === "ocr").length} OCR ·{" "}
+                {textItems.filter((t) => t.current !== t.original).length} editado(s)
               </p>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs">Mostrar áreas</span>
@@ -715,6 +717,37 @@ export default function PdfEditor() {
                   className="size-4"
                 />
               </div>
+            </Card>
+          )}
+
+          {pdfBytes && (
+            <Card className="p-3 space-y-2">
+              <Label className="text-xs uppercase tracking-wide text-muted-foreground">
+                PDFs escaneados
+              </Label>
+              <p className="text-[11px] text-muted-foreground leading-relaxed">
+                Se o texto não foi detectado, rode OCR para reconhecer palavras
+                de imagens (português + inglês).
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full"
+                disabled={ocrRunning}
+                onClick={runOcr}
+              >
+                {ocrRunning ? (
+                  <>
+                    <Loader2 className="size-4 mr-1.5 animate-spin" />
+                    {Math.round(ocrProgress * 100)}%
+                  </>
+                ) : (
+                  <>
+                    <ScanText className="size-4 mr-1.5" />
+                    Executar OCR
+                  </>
+                )}
+              </Button>
             </Card>
           )}
         </aside>
