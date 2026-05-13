@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as pdfjsLib from "pdfjs-dist";
-import pdfjsWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+// Bundle the worker as a Web Worker so the URL is always correct
+import PdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?worker";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -17,7 +18,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorker;
+pdfjsLib.GlobalWorkerOptions.workerPort = new PdfWorker();
 
 type Tool = "select" | "text" | "signature";
 
@@ -77,30 +78,52 @@ export default function PdfEditor() {
   const drawingRef = useRef(false);
   const [sigOpen, setSigOpen] = useState(false);
 
+  const pdfDocRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null);
+
   const loadPdf = useCallback(async (bytes: Uint8Array) => {
-    // pdf.js mutates the buffer; pass a copy so our pristine bytes stay intact for export
-    const pdf = await pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
-    const dims: { width: number; height: number }[] = [];
-    for (let i = 1; i <= pdf.numPages; i++) {
-      const page = await pdf.getPage(i);
-      const viewport = page.getViewport({ scale: RENDER_SCALE });
-      dims.push({ width: viewport.width, height: viewport.height });
-    }
-    setPages(dims);
-    // render after pages set so refs exist
-    setTimeout(async () => {
+    try {
+      // pdf.js mutates the buffer; pass a copy so our pristine bytes stay intact for export
+      const pdf = await pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
+      pdfDocRef.current = pdf;
+      const dims: { width: number; height: number }[] = [];
       for (let i = 1; i <= pdf.numPages; i++) {
         const page = await pdf.getPage(i);
         const viewport = page.getViewport({ scale: RENDER_SCALE });
+        dims.push({ width: viewport.width, height: viewport.height });
+      }
+      setPages(dims);
+    } catch (err) {
+      console.error("PDF load error:", err);
+      toast.error("Não foi possível abrir este PDF");
+    }
+  }, []);
+
+  // Render pages into canvases after they mount
+  useEffect(() => {
+    const pdf = pdfDocRef.current;
+    if (!pdf || pages.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      for (let i = 1; i <= pdf.numPages; i++) {
+        if (cancelled) return;
         const canvas = canvasRefs.current.get(i);
         if (!canvas) continue;
-        canvas.width = viewport.width;
-        canvas.height = viewport.height;
-        const ctx = canvas.getContext("2d")!;
-        await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+        try {
+          const page = await pdf.getPage(i);
+          const viewport = page.getViewport({ scale: RENDER_SCALE });
+          canvas.width = viewport.width;
+          canvas.height = viewport.height;
+          const ctx = canvas.getContext("2d")!;
+          await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+        } catch (err) {
+          console.error(`Render page ${i} failed:`, err);
+        }
       }
-    }, 0);
-  }, []);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [pages]);
 
   const handleFile = async (file: File) => {
     const buf = new Uint8Array(await file.arrayBuffer());
