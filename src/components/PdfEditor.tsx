@@ -1858,6 +1858,11 @@ export default function PdfEditor() {
                           const isEdited = t.current !== t.original;
                           const isEditing = editingItemId === t.id;
                           const meta = t.pdfjsFontId ? fontMeta[t.pdfjsFontId] : undefined;
+                          const canEditOriginal = hasOriginalStyle(
+                            t,
+                            meta,
+                            t.pdfjsFontId ? fontDataRef.current.get(t.pdfjsFontId) : undefined,
+                          );
                           const { fontFamily, isBold, isItalic } = getItemFontStyle(t, meta);
                           const fitScale = getPreviewFitScale(t, fontFamily, isBold, isItalic);
                           const textColor = t.color || "#000";
@@ -1867,6 +1872,10 @@ export default function PdfEditor() {
                               onClick={(e) => {
                                 e.stopPropagation();
                                 if (tool !== "select") return;
+                                if (forceOriginalFont && t.source === "native" && !canEditOriginal) {
+                                  toast.error("Fonte original não identificada — use Docling ou outro PDF antes de editar este trecho.");
+                                  return;
+                                }
                                 setEditingItemId(t.id);
                               }}
                               style={{
