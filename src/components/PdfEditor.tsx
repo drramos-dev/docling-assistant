@@ -877,6 +877,17 @@ export default function PdfEditor() {
                   className="size-4"
                 />
               </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs" title="Cobre o glyph original com mais folga e respeita rotação/escala no preview e na exportação.">
+                  Modo substituir glyph
+                </span>
+                <input
+                  type="checkbox"
+                  checked={replaceMode}
+                  onChange={(e) => setReplaceMode(e.target.checked)}
+                  className="size-4"
+                />
+              </div>
             </Card>
           )}
 
