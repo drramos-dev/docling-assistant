@@ -1771,17 +1771,6 @@ export default function PdfEditor() {
                           t.page === pageNum &&
                           (t.current !== t.original || editingItemId === t.id),
                       )
-                      .filter((t) => {
-                        // If we will skip this item at export (forceOriginalFont
-                        // ON and embedded font not available), DO NOT whiteout
-                        // — keep the original glyph visible.
-                        if (editingItemId === t.id) return true;
-                        if (!forceOriginalFont || t.source !== "native") return true;
-                        const hasEmbedded =
-                          !!t.pdfjsFontId &&
-                          (fontDataRef.current.get(t.pdfjsFontId)?.byteLength ?? 0) > 0;
-                        return hasEmbedded;
-                      })
                       .map((t) => (
                         <div
                           key={`whiteout-${t.id}`}
@@ -1800,15 +1789,6 @@ export default function PdfEditor() {
                           const meta = t.pdfjsFontId ? fontMeta[t.pdfjsFontId] : undefined;
                           const { fontFamily, isBold, isItalic } = getItemFontStyle(t, meta);
                           const fitScale = getPreviewFitScale(t, fontFamily, isBold, isItalic);
-                          const hasEmbedded =
-                            !!t.pdfjsFontId &&
-                            (fontDataRef.current.get(t.pdfjsFontId)?.byteLength ?? 0) > 0;
-                          const willSkip =
-                            isEdited &&
-                            !isEditing &&
-                            forceOriginalFont &&
-                            t.source === "native" &&
-                            !hasEmbedded;
                           const textColor = t.color || "#000";
                           return (
                             <div
@@ -1865,7 +1845,7 @@ export default function PdfEditor() {
                                     transformOrigin: "left center",
                                   }}
                                 />
-                              ) : willSkip ? null : isEdited ? (
+                              ) : isEdited ? (
                                 <span
                                   style={{
                                     fontSize: t.height,
