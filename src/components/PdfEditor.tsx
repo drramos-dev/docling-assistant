@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { PDFDocument, StandardFonts, rgb, degrees, type PDFFont } from "pdf-lib";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -127,6 +127,42 @@ function pickStdFont(fontName?: string): StandardFonts {
   if (isBold) return StandardFonts.HelveticaBold;
   if (isItalic) return StandardFonts.HelveticaOblique;
   return StandardFonts.Helvetica;
+}
+
+function getTextBoxStyle(t: TextItem): CSSProperties {
+  const hasRot = Math.abs(t.rotationDeg) > 0.5;
+  return {
+    position: "absolute",
+    left: t.x,
+    top: hasRot ? t.y + t.height : t.y,
+    width: t.width,
+    height: t.height,
+    transform: hasRot ? `translateY(-100%) rotate(${t.rotationDeg}deg)` : undefined,
+    transformOrigin: hasRot ? "0 100%" : "top left",
+  };
+}
+
+function getWhiteoutStyle(t: TextItem): CSSProperties {
+  const hasRot = Math.abs(t.rotationDeg) > 0.5;
+  const padX = Math.max(1, t.height * 0.14);
+  const padTop = Math.max(1, t.height * 0.18);
+  const padBottom = Math.max(2, t.height * 0.26);
+  return {
+    position: "absolute",
+    left: t.x - padX,
+    top: hasRot ? t.y + t.height + padBottom : t.y - padTop,
+    width: t.width + padX * 2,
+    height: t.height + padTop + padBottom,
+    transform: hasRot ? `translateY(-100%) rotate(${t.rotationDeg}deg)` : undefined,
+    transformOrigin: hasRot ? "0 100%" : "top left",
+    background: "#fff",
+    pointerEvents: "none",
+  };
+}
+
+function getPreviewFitScale(t: TextItem) {
+  const estimatedWidth = Math.max(1, t.current.length * t.height * 0.56);
+  return Math.min(1, t.width / estimatedWidth);
 }
 
 function buildOcrItem(
