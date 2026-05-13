@@ -902,7 +902,6 @@ export default function PdfEditor() {
   const exportPlan = (() => {
     const willUseOriginal: TextItem[] = [];
     const willFallback: TextItem[] = [];
-    const willSkip: TextItem[] = [];
     for (const it of editedItems) {
       const hasOriginalFont =
         !!it.pdfjsFontId &&
@@ -913,7 +912,7 @@ export default function PdfEditor() {
         willFallback.push(it);
       }
     }
-    return { willUseOriginal, willFallback, willSkip };
+    return { willUseOriginal, willFallback };
   })();
 
   // Signature pad handlers
