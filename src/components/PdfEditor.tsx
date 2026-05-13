@@ -637,9 +637,9 @@ export default function PdfEditor() {
           borderWidth: 0,
           rotate: degrees(angle),
         });
-        // Draw new text — for OCR items, scale font to fit original width
+        // Draw replacement text scaled into the original glyph run whenever needed.
         let drawSize = it.pdfFontSize;
-        if (it.source === "ocr" && it.current.length > 0) {
+        if (it.current.length > 0) {
           const measured = font.widthOfTextAtSize(it.current, drawSize);
           if (measured > it.pdfWidth && measured > 0) {
             drawSize = drawSize * (it.pdfWidth / measured);
