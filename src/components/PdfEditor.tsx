@@ -56,11 +56,15 @@ type TextItem = {
   y: number;
   width: number;
   height: number;
+  rotationDeg: number; // canvas-space rotation
   // pdf-space for export
   pdfX: number;
   pdfBaselineY: number;
   pdfWidth: number;
   pdfFontSize: number;
+  pdfRotationDeg: number;
+  fontName?: string;
+  source: "native" | "ocr";
   original: string;
   current: string;
 };
@@ -75,6 +79,28 @@ function hexToRgb(hex: string) {
   const v = hex.replace("#", "");
   const n = parseInt(v.length === 3 ? v.split("").map((c) => c + c).join("") : v, 16);
   return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 };
+}
+
+function pickStdFont(fontName?: string): StandardFonts {
+  const n = (fontName || "").toLowerCase();
+  const isBold = /bold|black|heavy|semibold/.test(n);
+  const isItalic = /italic|oblique/.test(n);
+  if (/times|serif|roman|georgia/.test(n)) {
+    if (isBold && isItalic) return StandardFonts.TimesRomanBoldItalic;
+    if (isBold) return StandardFonts.TimesRomanBold;
+    if (isItalic) return StandardFonts.TimesRomanItalic;
+    return StandardFonts.TimesRoman;
+  }
+  if (/mono|courier|consolas|menlo/.test(n)) {
+    if (isBold && isItalic) return StandardFonts.CourierBoldOblique;
+    if (isBold) return StandardFonts.CourierBold;
+    if (isItalic) return StandardFonts.CourierOblique;
+    return StandardFonts.Courier;
+  }
+  if (isBold && isItalic) return StandardFonts.HelveticaBoldOblique;
+  if (isBold) return StandardFonts.HelveticaBold;
+  if (isItalic) return StandardFonts.HelveticaOblique;
+  return StandardFonts.Helvetica;
 }
 
 export default function PdfEditor() {
