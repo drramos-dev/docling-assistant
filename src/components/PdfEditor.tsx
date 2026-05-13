@@ -281,7 +281,7 @@ export default function PdfEditor() {
   const [groupOcrLines, setGroupOcrLines] = useState(true);
   const [ocrEdits, setOcrEdits] = useState<Record<string, string>>({});
   const [replaceMode, setReplaceMode] = useState(true);
-  const [forceOriginalFont, setForceOriginalFont] = useState(false);
+  const [forceOriginalFont, setForceOriginalFont] = useState(true);
   type ExportReport = {
     edited: number;
     customFontUsed: number;
@@ -379,9 +379,7 @@ export default function PdfEditor() {
 
   const pdfDocRef = useRef<PdfDocumentProxy | null>(null);
   const fontDataRef = useRef<Map<string, Uint8Array>>(new Map());
-  const [fontMeta, setFontMeta] = useState<
-    Record<string, { bold: boolean; italic: boolean; name?: string }>
-  >({});
+  const [fontMeta, setFontMeta] = useState<Record<string, FontMeta>>({});
 
   const loadPdf = useCallback(async (bytes: Uint8Array) => {
     try {
@@ -473,7 +471,7 @@ export default function PdfEditor() {
             for (const it of textItems) {
               if (it.page === i && it.pdfjsFontId) ids.add(it.pdfjsFontId);
             }
-            const newMeta: Record<string, { bold: boolean; italic: boolean; name?: string }> = {};
+            const newMeta: Record<string, FontMeta> = {};
             for (const id of ids) {
               const commonObjs = (page as unknown as { commonObjs: { has(id: string): boolean; get(id: string): unknown } }).commonObjs;
               if (!commonObjs.has(id)) continue;
@@ -485,8 +483,26 @@ export default function PdfEditor() {
                 black?: boolean;
                 name?: string;
               };
-              if (f?.data && f.data.byteLength > 0 && !fontDataRef.current.has(id)) {
-                fontDataRef.current.set(id, f.data);
+              let cssFamily: string | undefined;
+              if (f?.data && f.data.byteLength > 0) {
+                const bytes = new Uint8Array(f.data);
+                if (!fontDataRef.current.has(id)) {
+                  fontDataRef.current.set(id, bytes);
+                }
+                if (typeof FontFace !== "undefined" && "fonts" in document) {
+                  const loadedName = safeFontFamilyId(id);
+                  cssFamily = loadedName;
+                  try {
+                    const face = new FontFace(loadedName, bytes, {
+                      weight: f?.bold || f?.black ? "700" : "400",
+                      style: f?.italic ? "italic" : "normal",
+                    });
+                    await face.load();
+                    document.fonts.add(face);
+                  } catch {
+                    cssFamily = undefined;
+                  }
+                }
               }
               const nm = (f?.name || "").toLowerCase();
               const bold =
@@ -495,7 +511,7 @@ export default function PdfEditor() {
                 /bold|black|heavy|semibold|demibold|extrabold/.test(nm);
               const italic =
                 !!f?.italic || /italic|oblique/.test(nm);
-              newMeta[id] = { bold, italic, name: f?.name };
+              newMeta[id] = { bold, italic, name: f?.name, loadedName: cssFamily, cssFamily };
             }
             if (Object.keys(newMeta).length) {
               setFontMeta((prev) => ({ ...prev, ...newMeta }));
