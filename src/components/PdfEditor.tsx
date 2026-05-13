@@ -392,7 +392,7 @@ export default function PdfEditor() {
           try {
             await page.getOperatorList();
             const ids = new Set<string>();
-            for (const it of items) {
+            for (const it of textItems) {
               if (it.page === i && it.pdfjsFontId) ids.add(it.pdfjsFontId);
             }
             for (const id of ids) {
