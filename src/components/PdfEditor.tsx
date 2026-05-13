@@ -633,12 +633,14 @@ export default function PdfEditor() {
         const sin = Math.sin(rad);
         const ascent = it.pdfFontSize * 0.85;
         const descent = it.pdfFontSize * 0.32;
-        const padAlong = Math.max(0.8, it.pdfFontSize * 0.16);
-        const padTop = Math.max(0.8, it.pdfFontSize * 0.12);
+        const k = replaceMode ? 1.6 : 1;
+        const padAlong = Math.max(0.8, it.pdfFontSize * 0.16 * k);
+        const padTop = Math.max(0.8, it.pdfFontSize * 0.18 * k);
+        const padBottom = Math.max(0.8, it.pdfFontSize * 0.12 * k);
         const w = it.pdfWidth + padAlong * 2;
-        const h = ascent + descent + padTop;
+        const h = ascent + descent + padTop + padBottom;
         const localX = -padAlong;
-        const localY = -(descent + padTop * 0.35);
+        const localY = -(descent + padBottom);
         const ox = it.pdfX + localX * cos - localY * sin;
         const oy = it.pdfBaselineY + localX * sin + localY * cos;
         page.drawRectangle({
@@ -650,7 +652,8 @@ export default function PdfEditor() {
           borderWidth: 0,
           rotate: degrees(angle),
         });
-        // Draw replacement text scaled into the original glyph run whenever needed.
+        // Draw replacement text scaled to fit the original glyph run width using the
+        // embedded font's real metrics — keeps size/rotation faithful to the original.
         let drawSize = it.pdfFontSize;
         if (it.current.length > 0) {
           const measured = font.widthOfTextAtSize(it.current, drawSize);
@@ -658,6 +661,7 @@ export default function PdfEditor() {
             drawSize = drawSize * (it.pdfWidth / measured);
           }
         }
+        if (!it.current) continue;
         page.drawText(it.current, {
           x: it.pdfX,
           y: it.pdfBaselineY,
