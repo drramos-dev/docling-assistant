@@ -282,6 +282,26 @@ export default function PdfEditor() {
   const [ocrEdits, setOcrEdits] = useState<Record<string, string>>({});
   const [replaceMode, setReplaceMode] = useState(true);
   const [forceOriginalFont, setForceOriginalFont] = useState(true);
+  // ---- Docling extraction mode ----
+  type ExtractionMode = "pdfjs" | "docling";
+  const [extractionMode, setExtractionMode] = useState<ExtractionMode>(() => {
+    if (typeof window === "undefined") return "pdfjs";
+    return (localStorage.getItem("pdfedit.extractionMode") as ExtractionMode) || "pdfjs";
+  });
+  const [doclingUrl, setDoclingUrl] = useState<string>(() => {
+    if (typeof window === "undefined") return "";
+    return localStorage.getItem("pdfedit.doclingUrl") || "";
+  });
+  const [doclingStatus, setDoclingStatus] = useState<
+    "idle" | "loading" | "success" | "error"
+  >("idle");
+  const [doclingMessage, setDoclingMessage] = useState<string>("");
+  useEffect(() => {
+    try { localStorage.setItem("pdfedit.extractionMode", extractionMode); } catch { /* noop */ }
+  }, [extractionMode]);
+  useEffect(() => {
+    try { localStorage.setItem("pdfedit.doclingUrl", doclingUrl); } catch { /* noop */ }
+  }, [doclingUrl]);
   type ExportReport = {
     edited: number;
     customFontUsed: number;
