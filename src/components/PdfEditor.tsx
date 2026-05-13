@@ -142,11 +142,12 @@ function getTextBoxStyle(t: TextItem): CSSProperties {
   };
 }
 
-function getWhiteoutStyle(t: TextItem): CSSProperties {
+function getWhiteoutStyle(t: TextItem, strong = false): CSSProperties {
   const hasRot = Math.abs(t.rotationDeg) > 0.5;
-  const padX = Math.max(1, t.height * 0.14);
-  const padTop = Math.max(1, t.height * 0.18);
-  const padBottom = Math.max(2, t.height * 0.26);
+  const k = strong ? 1.6 : 1;
+  const padX = Math.max(1, t.height * 0.14 * k);
+  const padTop = Math.max(1, t.height * 0.22 * k);
+  const padBottom = Math.max(2, t.height * 0.32 * k);
   return {
     position: "absolute",
     left: t.x - padX,
@@ -160,9 +161,20 @@ function getWhiteoutStyle(t: TextItem): CSSProperties {
   };
 }
 
+let _measureCtx: CanvasRenderingContext2D | null = null;
+function measureTextWidth(text: string, fontPx: number, family = "Helvetica, Arial, sans-serif") {
+  if (typeof document === "undefined") return text.length * fontPx * 0.55;
+  if (!_measureCtx) _measureCtx = document.createElement("canvas").getContext("2d");
+  if (!_measureCtx) return text.length * fontPx * 0.55;
+  _measureCtx.font = `${fontPx}px ${family}`;
+  return _measureCtx.measureText(text).width;
+}
+
 function getPreviewFitScale(t: TextItem) {
-  const estimatedWidth = Math.max(1, t.current.length * t.height * 0.56);
-  return Math.min(1, t.width / estimatedWidth);
+  if (!t.current) return 1;
+  const measured = measureTextWidth(t.current, t.height);
+  if (measured <= 0) return 1;
+  return Math.min(1, t.width / measured);
 }
 
 function buildOcrItem(
@@ -226,6 +238,7 @@ export default function PdfEditor() {
   const [ocrMinConfidence, setOcrMinConfidence] = useState(60);
   const [groupOcrLines, setGroupOcrLines] = useState(true);
   const [ocrEdits, setOcrEdits] = useState<Record<string, string>>({});
+  const [replaceMode, setReplaceMode] = useState(true);
 
   const runOcr = useCallback(async () => {
     const pdf = pdfDocRef.current;
@@ -620,12 +633,14 @@ export default function PdfEditor() {
         const sin = Math.sin(rad);
         const ascent = it.pdfFontSize * 0.85;
         const descent = it.pdfFontSize * 0.32;
-        const padAlong = Math.max(0.8, it.pdfFontSize * 0.16);
-        const padTop = Math.max(0.8, it.pdfFontSize * 0.12);
+        const k = replaceMode ? 1.6 : 1;
+        const padAlong = Math.max(0.8, it.pdfFontSize * 0.16 * k);
+        const padTop = Math.max(0.8, it.pdfFontSize * 0.18 * k);
+        const padBottom = Math.max(0.8, it.pdfFontSize * 0.12 * k);
         const w = it.pdfWidth + padAlong * 2;
-        const h = ascent + descent + padTop;
+        const h = ascent + descent + padTop + padBottom;
         const localX = -padAlong;
-        const localY = -(descent + padTop * 0.35);
+        const localY = -(descent + padBottom);
         const ox = it.pdfX + localX * cos - localY * sin;
         const oy = it.pdfBaselineY + localX * sin + localY * cos;
         page.drawRectangle({
@@ -637,7 +652,8 @@ export default function PdfEditor() {
           borderWidth: 0,
           rotate: degrees(angle),
         });
-        // Draw replacement text scaled into the original glyph run whenever needed.
+        // Draw replacement text scaled to fit the original glyph run width using the
+        // embedded font's real metrics — keeps size/rotation faithful to the original.
         let drawSize = it.pdfFontSize;
         if (it.current.length > 0) {
           const measured = font.widthOfTextAtSize(it.current, drawSize);
@@ -645,6 +661,7 @@ export default function PdfEditor() {
             drawSize = drawSize * (it.pdfWidth / measured);
           }
         }
+        if (!it.current) continue;
         page.drawText(it.current, {
           x: it.pdfX,
           y: it.pdfBaselineY,
@@ -860,6 +877,17 @@ export default function PdfEditor() {
                   className="size-4"
                 />
               </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs" title="Cobre o glyph original com mais folga e respeita rotação/escala no preview e na exportação.">
+                  Modo substituir glyph
+                </span>
+                <input
+                  type="checkbox"
+                  checked={replaceMode}
+                  onChange={(e) => setReplaceMode(e.target.checked)}
+                  className="size-4"
+                />
+              </div>
             </Card>
           )}
 
@@ -971,9 +999,16 @@ export default function PdfEditor() {
                     />
                     {/* Whiteout preview for edited original text */}
                     {allTextItems
-                      .filter((t) => t.page === pageNum && t.current !== t.original)
+                      .filter(
+                        (t) =>
+                          t.page === pageNum &&
+                          (t.current !== t.original || editingItemId === t.id),
+                      )
                       .map((t) => (
-                        <div key={`whiteout-${t.id}`} style={getWhiteoutStyle(t)} />
+                        <div
+                          key={`whiteout-${t.id}`}
+                          style={getWhiteoutStyle(t, replaceMode)}
+                        />
                       ))}
                     {/* Editable existing text layer */}
                     {showEditLayer &&
