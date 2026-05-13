@@ -630,6 +630,7 @@ export default function PdfEditor() {
     if (!pdfBytes) return;
     try {
       const doc = await PDFDocument.load(pdfBytes);
+      doc.registerFontkit(fontkit);
       const helv = await doc.embedFont(StandardFonts.Helvetica);
       const fontCache = new Map<StandardFonts, PDFFont>();
       fontCache.set(StandardFonts.Helvetica, helv);
@@ -641,6 +642,24 @@ export default function PdfEditor() {
         }
         return f;
       };
+      const customFontCache = new Map<string, PDFFont | null>();
+      const getCustomFont = async (id?: string): Promise<PDFFont | null> => {
+        if (!id) return null;
+        if (customFontCache.has(id)) return customFontCache.get(id) ?? null;
+        const bytes = fontDataRef.current.get(id);
+        if (!bytes || bytes.byteLength === 0) {
+          customFontCache.set(id, null);
+          return null;
+        }
+        try {
+          const f = await doc.embedFont(bytes, { subset: true });
+          customFontCache.set(id, f);
+          return f;
+        } catch {
+          customFontCache.set(id, null);
+          return null;
+        }
+      };
       const docPages = doc.getPages();
 
       // 1. Apply edited existing text: whiteout + redraw (rotation-aware)
@@ -648,8 +667,8 @@ export default function PdfEditor() {
         if (it.current === it.original) continue;
         const page = docPages[it.page - 1];
         if (!page) continue;
-        const stdFont = pickStdFont(it.fontName);
-        const font = await getFont(stdFont);
+        const customFont = await getCustomFont(it.pdfjsFontId);
+        const font = customFont ?? (await getFont(pickStdFont(it.fontName)));
         const angle = it.pdfRotationDeg;
         const rad = (angle * Math.PI) / 180;
         const cos = Math.cos(rad);
