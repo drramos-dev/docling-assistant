@@ -375,7 +375,7 @@ function mergeNativeRun(a: NativeTextRun, b: NativeTextRun): NativeTextRun {
 function makeTextImage(
   text: string,
   fontSize: number,
-  maxWidth: number,
+  _maxWidth: number,
   fontFamily: string,
   bold: boolean,
   italic: boolean,
