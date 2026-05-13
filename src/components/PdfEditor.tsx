@@ -295,21 +295,52 @@ function getTextBoxStyle(t: TextItem): CSSProperties {
 
 function getWhiteoutStyle(t: TextItem, strong = false): CSSProperties {
   const hasRot = Math.abs(t.rotationDeg) > 0.5;
-  // The pdf.js reported height is the glyph cap-height, not the full em
-  // box. The rendered text on the canvas often extends above and below
-  // this box (ascenders, descenders, stroke thickness on bold fonts), so
-  // we pad generously to make sure the original text is fully covered
-  // before drawing the replacement on top of it.
-  const k = strong ? 1.8 : 1.4;
-  const padX = Math.max(2, t.height * 0.22 * k);
-  const padTop = Math.max(3, t.height * 0.55 * k);
-  const padBottom = Math.max(3, t.height * 0.45 * k);
+  const pad = computeWhiteoutPad(t, strong);
+  return whiteoutStyleFromPad(t, pad, hasRot);
+}
+
+type WhiteoutPad = { padX: number; padTop: number; padBottom: number };
+
+// Heuristic ascent/descent ratios used to size the whiteout when "auto
+// coverage" is enabled. The pdf.js `height` field reports the cap-height of
+// the glyph, so a real glyph box is taller (ascenders + descenders + stroke
+// thickness for bold fonts).
+function defaultPadMultiplier(strong: boolean) {
+  return strong ? 1.8 : 1.4;
+}
+
+function computeWhiteoutPad(
+  t: TextItem,
+  strong = false,
+  opts: { autoCoverage?: boolean; fontFactor?: number; isBold?: boolean } = {},
+): WhiteoutPad {
+  const k = defaultPadMultiplier(strong);
+  const fontFactor = Math.max(0.1, opts.fontFactor ?? 1);
+  const auto = opts.autoCoverage !== false;
+  // Bold/heavy fonts overshoot more (thicker stems extend slightly above and
+  // below the cap-height box). Mono/serif italics also benefit from extra
+  // horizontal padding for swashes/ligatures.
+  const boldBoost = opts.isBold ? 1.2 : 1;
+  const baseX = auto ? 0.22 : 0.14;
+  const baseTop = auto ? 0.55 : 0.22;
+  const baseBottom = auto ? 0.45 : 0.32;
+  const padX = Math.max(2, t.height * baseX * k * fontFactor * boldBoost);
+  const padTop = Math.max(3, t.height * baseTop * k * fontFactor * boldBoost);
+  const padBottom = Math.max(3, t.height * baseBottom * k * fontFactor * boldBoost);
+  return { padX, padTop, padBottom };
+}
+
+function whiteoutStyleFromPad(
+  t: TextItem,
+  pad: WhiteoutPad,
+  hasRot: boolean,
+): CSSProperties {
   return {
     position: "absolute",
-    left: t.x - padX,
-    top: hasRot ? t.y + t.height + padBottom : t.y - padTop,
-    width: t.width + padX * 2,
-    height: t.height + padTop + padBottom,
+    left: t.x - pad.padX,
+    top: hasRot ? t.y + t.height + pad.padBottom : t.y - pad.padTop,
+    width: t.width + pad.padX * 2,
+    height: t.height + pad.padTop + pad.padBottom,
     transform: hasRot ? `translateY(-100%) rotate(${t.rotationDeg}deg)` : undefined,
     transformOrigin: hasRot ? "0 100%" : "top left",
     background: "#fff",
@@ -330,6 +361,33 @@ function measureTextWidth(
   if (!_measureCtx) return text.length * fontPx * 0.55;
   _measureCtx.font = `${italic ? "italic " : ""}${bold ? "700 " : "400 "}${fontPx}px ${family}`;
   return _measureCtx.measureText(text).width;
+}
+
+// Measure the full glyph bounding box of `text` rendered at `fontPx` with the
+// given style. Uses Canvas `actualBoundingBox*` metrics, which describe the
+// inked extent of the glyphs and let us detect when the whiteout box does not
+// fully cover the rendered text.
+function measureGlyphBox(
+  text: string,
+  fontPx: number,
+  family = "Helvetica, Arial, sans-serif",
+  bold = false,
+  italic = false,
+) {
+  const empty = { width: 0, ascent: 0, descent: 0, height: 0 };
+  if (typeof document === "undefined") return empty;
+  if (!_measureCtx) _measureCtx = document.createElement("canvas").getContext("2d");
+  if (!_measureCtx) return empty;
+  _measureCtx.font = `${italic ? "italic " : ""}${bold ? "700 " : "400 "}${fontPx}px ${family}`;
+  const m = _measureCtx.measureText(text || " ");
+  const ascent = m.actualBoundingBoxAscent ?? fontPx * 0.8;
+  const descent = m.actualBoundingBoxDescent ?? fontPx * 0.2;
+  return {
+    width: m.width,
+    ascent,
+    descent,
+    height: ascent + descent,
+  };
 }
 
 function getPreviewFitScale(t: TextItem, family?: string, bold?: boolean, italic?: boolean) {
@@ -477,6 +535,19 @@ export default function PdfEditor() {
   const [mergeThresholds, setMergeThresholds] = useState<MergeThresholds>(DEFAULT_MERGE_THRESHOLDS);
   const [debugMerge, setDebugMerge] = useState(false);
   const [mergeLog, setMergeLog] = useState<PageMergeLog[]>([]);
+  // Per-font correction for the preview font-size scale (default 1.35× to
+  // convert pdf.js cap-height into CSS em-box). Keyed by pdfjsFontId; the
+  // special "_default" entry applies to items without a font id.
+  const [previewFontScale, setPreviewFontScale] = useState<Record<string, number>>({});
+  // Per-font multiplier for the auto-coverage whiteout padding. 1 = use the
+  // computed pad as-is; >1 grows the box for fonts that overshoot.
+  const [whiteoutFontFactor, setWhiteoutFontFactor] = useState<Record<string, number>>({});
+  // When enabled, padX/padTop/padBottom of the whiteout are derived from
+  // pdf.js metrics + per-font factor so the original glyph is always covered.
+  const [autoCoverage, setAutoCoverage] = useState(true);
+  // Visual verification overlay: highlight items whose whiteout is smaller
+  // than the measured glyph bounding box.
+  const [showCoverageCheck, setShowCoverageCheck] = useState(true);
   const rawPageRunsRef = useRef<Record<number, NativeTextRun[]>>({});
   // ---- Docling extraction mode ----
   type ExtractionMode = "pdfjs" | "docling";
@@ -1678,6 +1749,34 @@ export default function PdfEditor() {
                   className="size-4"
                 />
               </div>
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className="text-xs"
+                  title="Calcula padX/padTop/padBottom do whiteout a partir das métricas do pdf.js + fator por fonte para sempre cobrir o texto original."
+                >
+                  Cobertura automática
+                </span>
+                <input
+                  type="checkbox"
+                  checked={autoCoverage}
+                  onChange={(e) => setAutoCoverage(e.target.checked)}
+                  className="size-4"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className="text-xs"
+                  title="Destaca em vermelho os trechos onde o whiteout é menor que o glyph medido."
+                >
+                  Verificar cobertura
+                </span>
+                <input
+                  type="checkbox"
+                  checked={showCoverageCheck}
+                  onChange={(e) => setShowCoverageCheck(e.target.checked)}
+                  className="size-4"
+                />
+              </div>
             </Card>
           )}
 
@@ -1746,6 +1845,94 @@ export default function PdfEditor() {
                 Reaplicar usa as runs originais do pdf.js e descarta edições do
                 texto detectado. Ajuste e teste com PDFs problemáticos.
               </p>
+            </Card>
+          )}
+
+          {textItems.some((t) => t.source === "native") && (
+            <Card className="p-3 space-y-3">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs uppercase tracking-wide text-muted-foreground">
+                  Ajuste por fonte
+                </Label>
+                <button
+                  type="button"
+                  className="text-[10px] underline text-muted-foreground"
+                  onClick={() => {
+                    setPreviewFontScale({});
+                    setWhiteoutFontFactor({});
+                  }}
+                  title="Restaurar 1.35× preview e 1.00× cobertura para todas as fontes"
+                >
+                  reset
+                </button>
+              </div>
+              <p className="text-[10px] text-muted-foreground leading-snug">
+                Escala da fonte do preview (cap-height → em) e fator de cobertura
+                do whiteout, por <code>pdfjsFontId</code>. Use quando alguma
+                fonte específica fica miúda, estourada ou com cobertura
+                insuficiente.
+              </p>
+              {(() => {
+                const ids = Array.from(
+                  new Set(
+                    textItems
+                      .filter((t) => t.source === "native")
+                      .map((t) => t.pdfjsFontId || "_default"),
+                  ),
+                ).sort();
+                if (ids.length === 0) return null;
+                return (
+                  <ul className="space-y-2 max-h-72 overflow-auto pr-1">
+                    {ids.map((id) => {
+                      const scale = previewFontScale[id] ?? 1.35;
+                      const factor = whiteoutFontFactor[id] ?? 1;
+                      const meta = id === "_default" ? undefined : fontMeta[id];
+                      const sample = textItems.find(
+                        (t) => (t.pdfjsFontId || "_default") === id,
+                      );
+                      const label = meta?.cssFamily || meta?.name || id;
+                      return (
+                        <li key={id} className="space-y-1 border-t pt-2 first:border-t-0 first:pt-0">
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="truncate font-mono" title={id}>
+                              {label}
+                            </span>
+                            <span className="text-muted-foreground tabular-nums">
+                              {sample ? `${sample.pdfFontSize.toFixed(1)}pt` : ""}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+                            <span>Preview ×</span>
+                            <span className="tabular-nums">{scale.toFixed(2)}</span>
+                          </div>
+                          <Slider
+                            value={[scale]}
+                            min={0.8}
+                            max={2}
+                            step={0.01}
+                            onValueChange={(v) =>
+                              setPreviewFontScale((m) => ({ ...m, [id]: v[0] }))
+                            }
+                          />
+                          <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+                            <span>Cobertura ×</span>
+                            <span className="tabular-nums">{factor.toFixed(2)}</span>
+                          </div>
+                          <Slider
+                            value={[factor]}
+                            min={0.5}
+                            max={3}
+                            step={0.05}
+                            onValueChange={(v) =>
+                              setWhiteoutFontFactor((m) => ({ ...m, [id]: v[0] }))
+                            }
+                          />
+                        </li>
+                      );
+                    })}
+                  </ul>
+                );
+              })()}
             </Card>
           )}
 
@@ -2097,7 +2284,7 @@ export default function PdfEditor() {
                             </div>
                           </div>
                         ))}
-                    {/* Whiteout preview for edited original text */}
+                    {/* Whiteout preview for edited original text + visual coverage check */}
                     {allTextItems
                       .filter(
                         (t) =>
@@ -2110,12 +2297,98 @@ export default function PdfEditor() {
                         const fontBytes = t.pdfjsFontId ? fontDataRef.current.get(t.pdfjsFontId) : undefined;
                         return hasOriginalStyle(t, meta, fontBytes);
                       })
-                      .map((t) => (
-                        <div
-                          key={`whiteout-${t.id}`}
-                          style={getWhiteoutStyle(t, replaceMode)}
-                        />
-                      ))}
+                      .map((t) => {
+                        const fontKey = t.pdfjsFontId || "_default";
+                        const meta = t.pdfjsFontId ? fontMeta[t.pdfjsFontId] : undefined;
+                        const { fontFamily, isBold, isItalic } = getItemFontStyle(t, meta);
+                        const previewScale = previewFontScale[fontKey] ?? 1.35;
+                        const fitScale = getPreviewFitScale(t, fontFamily, isBold, isItalic);
+                        const fittedFontSize = t.height * fitScale * previewScale;
+                        const fontFactor = whiteoutFontFactor[fontKey] ?? 1;
+                        const pad = computeWhiteoutPad(t, replaceMode, {
+                          autoCoverage,
+                          fontFactor,
+                          isBold,
+                        });
+                        const hasRot = Math.abs(t.rotationDeg) > 0.5;
+                        const whiteoutW = t.width + pad.padX * 2;
+                        const whiteoutH = t.height + pad.padTop + pad.padBottom;
+                        // Measure the original glyph box at the original
+                        // pdf.js metrics so we know the actual inked area on
+                        // the canvas; if the whiteout is smaller, flag it.
+                        const orig = measureGlyphBox(
+                          t.original,
+                          t.height * previewScale,
+                          fontFamily,
+                          isBold,
+                          isItalic,
+                        );
+                        const insufficient =
+                          showCoverageCheck &&
+                          (orig.height > whiteoutH + 0.5 || orig.width > whiteoutW + 0.5);
+                        // Also check that the replacement fits inside the
+                        // whiteout box at the chosen preview scale.
+                        const replacement = measureGlyphBox(
+                          t.current,
+                          fittedFontSize,
+                          fontFamily,
+                          isBold,
+                          isItalic,
+                        );
+                        const replacementOverflow =
+                          showCoverageCheck &&
+                          (replacement.height > whiteoutH + 0.5 ||
+                            replacement.width > whiteoutW + 0.5);
+                        return (
+                          <div key={`whiteout-wrap-${t.id}`} className="pointer-events-none">
+                            <div
+                              key={`whiteout-${t.id}`}
+                              style={whiteoutStyleFromPad(t, pad, hasRot)}
+                            />
+                            {(insufficient || replacementOverflow) && (
+                              <>
+                                <div
+                                  style={{
+                                    position: "absolute",
+                                    left: t.x - pad.padX,
+                                    top: hasRot
+                                      ? t.y + t.height + pad.padBottom
+                                      : t.y - pad.padTop,
+                                    width: whiteoutW,
+                                    height: whiteoutH,
+                                    transform: hasRot
+                                      ? `translateY(-100%) rotate(${t.rotationDeg}deg)`
+                                      : undefined,
+                                    transformOrigin: hasRot ? "0 100%" : "top left",
+                                    outline: "2px solid rgba(220,38,38,0.95)",
+                                    background: "rgba(220,38,38,0.10)",
+                                    boxShadow:
+                                      "0 0 0 1px rgba(255,255,255,0.6) inset",
+                                  }}
+                                />
+                                <div
+                                  style={{
+                                    position: "absolute",
+                                    left: t.x - pad.padX,
+                                    top: Math.max(0, (hasRot ? t.y + t.height : t.y) - pad.padTop - 28),
+                                    fontSize: 10,
+                                    lineHeight: "12px",
+                                    padding: "2px 6px",
+                                    background: "rgba(220,38,38,0.95)",
+                                    color: "#fff",
+                                    borderRadius: 3,
+                                    whiteSpace: "nowrap",
+                                    fontFamily: "ui-monospace, monospace",
+                                    boxShadow: "0 1px 3px rgba(0,0,0,0.25)",
+                                  }}
+                                >
+                                  COBERTURA INSUFICIENTE · {fontKey} · whiteout {whiteoutW.toFixed(1)}×{whiteoutH.toFixed(1)} · glyph {Math.max(orig.width, replacement.width).toFixed(1)}×{Math.max(orig.height, replacement.height).toFixed(1)} · scale {previewScale.toFixed(2)}× · fator {fontFactor.toFixed(2)}
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        );
+                      })}
                     {/* Editable existing text layer */}
                     {showEditLayer &&
                       allTextItems
@@ -2135,9 +2408,11 @@ export default function PdfEditor() {
                           const fitScale = getPreviewFitScale(t, fontFamily, isBold, isItalic);
                           // pdf.js reports glyph cap-height in `height`; CSS
                           // font-size sets the em box, which is ~1.35x the
-                          // cap-height. Scale up so the replacement glyphs
-                          // match the visual size of the original text.
-                          const fittedFontSize = t.height * fitScale * 1.35;
+                          // cap-height by default. The factor is per-font so
+                          // specific PDF fonts can be tuned individually.
+                          const fontKey = t.pdfjsFontId || "_default";
+                          const previewScale = previewFontScale[fontKey] ?? 1.35;
+                          const fittedFontSize = t.height * fitScale * previewScale;
                           const textColor = t.color || "#000";
                           return (
                             <div
