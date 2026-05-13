@@ -109,10 +109,14 @@ function hexToRgb(hex: string) {
   return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 };
 }
 
-function pickStdFont(fontName?: string): StandardFonts {
+function pickStdFont(
+  fontName?: string,
+  flags?: { bold?: boolean; italic?: boolean },
+): StandardFonts {
   const n = (fontName || "").toLowerCase();
-  const isBold = /bold|black|heavy|semibold/.test(n);
-  const isItalic = /italic|oblique/.test(n);
+  const isBold =
+    flags?.bold ?? /bold|black|heavy|semibold|demibold|extrabold/.test(n);
+  const isItalic = flags?.italic ?? /italic|oblique/.test(n);
   if (/times|serif|roman|georgia/.test(n)) {
     if (isBold && isItalic) return StandardFonts.TimesRomanBoldItalic;
     if (isBold) return StandardFonts.TimesRomanBold;
