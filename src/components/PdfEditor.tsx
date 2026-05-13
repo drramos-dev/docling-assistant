@@ -1155,12 +1155,13 @@ export default function PdfEditor() {
             });
           }
         }
+        const drawColor = it.color ? hexToRgb(it.color) : { r: 0, g: 0, b: 0 };
         page.drawText(it.current, {
           x: it.pdfX,
           y: it.pdfBaselineY,
           size: drawSize,
           font,
-          color: rgb(0, 0, 0),
+          color: rgb(drawColor.r, drawColor.g, drawColor.b),
           rotate: degrees(angle),
         });
       }
