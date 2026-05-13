@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { PDFDocument, StandardFonts, rgb, degrees, type PDFFont } from "pdf-lib";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -127,6 +127,42 @@ function pickStdFont(fontName?: string): StandardFonts {
   if (isBold) return StandardFonts.HelveticaBold;
   if (isItalic) return StandardFonts.HelveticaOblique;
   return StandardFonts.Helvetica;
+}
+
+function getTextBoxStyle(t: TextItem): CSSProperties {
+  const hasRot = Math.abs(t.rotationDeg) > 0.5;
+  return {
+    position: "absolute",
+    left: t.x,
+    top: hasRot ? t.y + t.height : t.y,
+    width: t.width,
+    height: t.height,
+    transform: hasRot ? `translateY(-100%) rotate(${t.rotationDeg}deg)` : undefined,
+    transformOrigin: hasRot ? "0 100%" : "top left",
+  };
+}
+
+function getWhiteoutStyle(t: TextItem): CSSProperties {
+  const hasRot = Math.abs(t.rotationDeg) > 0.5;
+  const padX = Math.max(1, t.height * 0.14);
+  const padTop = Math.max(1, t.height * 0.18);
+  const padBottom = Math.max(2, t.height * 0.26);
+  return {
+    position: "absolute",
+    left: t.x - padX,
+    top: hasRot ? t.y + t.height + padBottom : t.y - padTop,
+    width: t.width + padX * 2,
+    height: t.height + padTop + padBottom,
+    transform: hasRot ? `translateY(-100%) rotate(${t.rotationDeg}deg)` : undefined,
+    transformOrigin: hasRot ? "0 100%" : "top left",
+    background: "#fff",
+    pointerEvents: "none",
+  };
+}
+
+function getPreviewFitScale(t: TextItem) {
+  const estimatedWidth = Math.max(1, t.current.length * t.height * 0.56);
+  return Math.min(1, t.width / estimatedWidth);
 }
 
 function buildOcrItem(
@@ -583,14 +619,15 @@ export default function PdfEditor() {
         const cos = Math.cos(rad);
         const sin = Math.sin(rad);
         const ascent = it.pdfFontSize * 0.85;
-        const descent = it.pdfFontSize * 0.25;
-        const w = it.pdfWidth + it.pdfFontSize * 0.2;
-        const h = ascent + descent;
-        // Whitebox bottom-left in PDF space (rotated rectangle starts at this anchor)
-        // We want it to start at (pdfX - small pad along baseline, pdfBaselineY - descent perpendicular)
-        const padAlong = it.pdfFontSize * 0.1;
-        const ox = it.pdfX - padAlong * cos - -descent * sin;
-        const oy = it.pdfBaselineY - padAlong * sin - descent * cos;
+        const descent = it.pdfFontSize * 0.32;
+        const padAlong = Math.max(0.8, it.pdfFontSize * 0.16);
+        const padTop = Math.max(0.8, it.pdfFontSize * 0.12);
+        const w = it.pdfWidth + padAlong * 2;
+        const h = ascent + descent + padTop;
+        const localX = -padAlong;
+        const localY = -(descent + padTop * 0.35);
+        const ox = it.pdfX + localX * cos - localY * sin;
+        const oy = it.pdfBaselineY + localX * sin + localY * cos;
         page.drawRectangle({
           x: ox,
           y: oy,
@@ -600,9 +637,9 @@ export default function PdfEditor() {
           borderWidth: 0,
           rotate: degrees(angle),
         });
-        // Draw new text — for OCR items, scale font to fit original width
+        // Draw replacement text scaled into the original glyph run whenever needed.
         let drawSize = it.pdfFontSize;
-        if (it.source === "ocr" && it.current.length > 0) {
+        if (it.current.length > 0) {
           const measured = font.widthOfTextAtSize(it.current, drawSize);
           if (measured > it.pdfWidth && measured > 0) {
             drawSize = drawSize * (it.pdfWidth / measured);
@@ -932,17 +969,21 @@ export default function PdfEditor() {
                       }}
                       className="block pointer-events-none"
                     />
+                    {/* Whiteout preview for edited original text */}
+                    {allTextItems
+                      .filter((t) => t.page === pageNum && t.current !== t.original)
+                      .map((t) => (
+                        <div key={`whiteout-${t.id}`} style={getWhiteoutStyle(t)} />
+                      ))}
                     {/* Editable existing text layer */}
                     {showEditLayer &&
-              allTextItems
+                      allTextItems
                         .filter((t) => t.page === pageNum)
                         .slice()
                         .sort((a, b) => b.width * b.height - a.width * a.height)
                         .map((t) => {
                           const isEdited = t.current !== t.original;
                           const isEditing = editingItemId === t.id;
-                  const rot = t.rotationDeg;
-                  const hasRot = Math.abs(rot) > 0.5;
                           return (
                             <div
                               key={t.id}
@@ -952,19 +993,7 @@ export default function PdfEditor() {
                                 setEditingItemId(t.id);
                               }}
                               style={{
-                                position: "absolute",
-                        // For native items (x,y,height) describe top-left of the un-rotated
-                        // glyph box whose bottom-left sits on the baseline anchor (t[4],t[5]).
-                        // To make the click target line up at any rotation/scale, anchor at
-                        // the baseline point and rotate around bottom-left.
-                        left: hasRot ? t.x : t.x,
-                        top: hasRot ? t.y + t.height : t.y,
-                                width: t.width,
-                                height: t.height,
-                        transform: hasRot
-                          ? `translateY(-100%) rotate(${rot}deg)`
-                          : undefined,
-                        transformOrigin: hasRot ? "0 100%" : "top left",
+                                ...getTextBoxStyle(t),
                                 cursor: tool === "select" ? "text" : "default",
                                 background: isEditing
                                   ? "rgba(255,255,255,1)"
@@ -1004,6 +1033,8 @@ export default function PdfEditor() {
                                     lineHeight: 1,
                                     color: "#000",
                                     fontFamily: "Helvetica, Arial, sans-serif",
+                                    transform: `scaleX(${getPreviewFitScale(t)})`,
+                                    transformOrigin: "left center",
                                   }}
                                 />
                               ) : isEdited ? (
@@ -1014,6 +1045,9 @@ export default function PdfEditor() {
                                     color: "#000",
                                     fontFamily: "Helvetica, Arial, sans-serif",
                                     whiteSpace: "pre",
+                                    display: "inline-block",
+                                    transform: `scaleX(${getPreviewFitScale(t)})`,
+                                    transformOrigin: "left center",
                                   }}
                                 >
                                   {t.current}
