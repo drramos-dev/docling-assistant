@@ -1303,6 +1303,78 @@ export default function PdfEditor() {
             Use "Texto" para inserir texto novo. Tudo no navegador — nada é enviado.
           </p>
 
+          <Card className="p-3 space-y-2">
+            <Label className="text-xs uppercase tracking-wide text-muted-foreground">
+              Modo de extração
+            </Label>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setExtractionMode("pdfjs")}
+                className={`flex-1 text-xs px-2 py-1.5 rounded border ${
+                  extractionMode === "pdfjs"
+                    ? "bg-primary text-primary-foreground border-primary"
+                    : "bg-background border-border"
+                }`}
+              >
+                pdf.js (no navegador)
+              </button>
+              <button
+                type="button"
+                onClick={() => setExtractionMode("docling")}
+                className={`flex-1 text-xs px-2 py-1.5 rounded border ${
+                  extractionMode === "docling"
+                    ? "bg-primary text-primary-foreground border-primary"
+                    : "bg-background border-border"
+                }`}
+              >
+                Docling (backend Python)
+              </button>
+            </div>
+            {extractionMode === "docling" && (
+              <>
+                <div className="space-y-1">
+                  <Label className="text-[11px] text-muted-foreground">
+                    URL do backend Docling
+                  </Label>
+                  <input
+                    type="url"
+                    placeholder="https://your-space.hf.space"
+                    value={doclingUrl}
+                    onChange={(e) => setDoclingUrl(e.target.value)}
+                    className="w-full text-xs px-2 py-1.5 rounded border border-border bg-background"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void runDoclingExtraction()}
+                  disabled={doclingStatus === "loading" || !pdfBytes}
+                  className="w-full text-xs px-2 py-1.5 rounded bg-primary text-primary-foreground disabled:opacity-50"
+                >
+                  {doclingStatus === "loading" ? "Extraindo…" : "Extrair com Docling"}
+                </button>
+                {doclingMessage && (
+                  <p
+                    className={`text-[11px] leading-relaxed ${
+                      doclingStatus === "error"
+                        ? "text-destructive"
+                        : doclingStatus === "success"
+                          ? "text-emerald-600"
+                          : "text-muted-foreground"
+                    }`}
+                  >
+                    {doclingMessage}
+                  </p>
+                )}
+                <p className="text-[10px] text-muted-foreground leading-relaxed">
+                  Docling extrai fonte, negrito e itálico reais por span e os
+                  aplica antes do download. Veja <code>docling-backend/</code> no
+                  projeto para o código pronto para Hugging Face Spaces.
+                </p>
+              </>
+            )}
+          </Card>
+
           {(textItems.length > 0 || ocrItems.length > 0) && (
             <Card className="p-3 space-y-2">
               <Label className="text-xs uppercase tracking-wide text-muted-foreground">
