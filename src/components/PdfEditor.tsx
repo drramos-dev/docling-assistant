@@ -949,10 +949,9 @@ export default function PdfEditor() {
     const willUseOriginal: TextItem[] = [];
     const willFallback: TextItem[] = [];
     for (const it of editedItems) {
-      const hasOriginalFont =
-        !!it.pdfjsFontId &&
-        (fontDataRef.current.get(it.pdfjsFontId)?.byteLength ?? 0) > 0;
-      if (hasOriginalFont) {
+      const meta = it.pdfjsFontId ? fontMeta[it.pdfjsFontId] : undefined;
+      const fontBytes = it.pdfjsFontId ? fontDataRef.current.get(it.pdfjsFontId) : undefined;
+      if (hasOriginalStyle(it, meta, fontBytes)) {
         willUseOriginal.push(it);
       } else {
         willFallback.push(it);
