@@ -1503,20 +1503,8 @@ export default function PdfEditor() {
                           const isEdited = t.current !== t.original;
                           const isEditing = editingItemId === t.id;
                           const meta = t.pdfjsFontId ? fontMeta[t.pdfjsFontId] : undefined;
-                          const inferred = pickStdFont(t.fontName, meta);
-                          const isBold =
-                            meta?.bold ??
-                            /Bold/.test(inferred) ??
-                            false;
-                          const isItalic =
-                            meta?.italic ??
-                            /Italic|Oblique/.test(inferred) ??
-                            false;
-                          const fontFamily = /Times/.test(inferred)
-                            ? "'Times New Roman', Times, serif"
-                            : /Courier/.test(inferred)
-                            ? "'Courier New', Courier, monospace"
-                            : "Helvetica, Arial, sans-serif";
+                          const { fontFamily, isBold, isItalic } = getItemFontStyle(t, meta);
+                          const fitScale = getPreviewFitScale(t, fontFamily, isBold, isItalic);
                           return (
                             <div
                               key={t.id}
@@ -1568,7 +1556,7 @@ export default function PdfEditor() {
                                     fontFamily,
                                     fontWeight: isBold ? 700 : 400,
                                     fontStyle: isItalic ? "italic" : "normal",
-                                    transform: `scaleX(${getPreviewFitScale(t)})`,
+                                     transform: `scaleX(${fitScale})`,
                                     transformOrigin: "left center",
                                   }}
                                 />
@@ -1583,7 +1571,7 @@ export default function PdfEditor() {
                                     fontStyle: isItalic ? "italic" : "normal",
                                     whiteSpace: "pre",
                                     display: "inline-block",
-                                    transform: `scaleX(${getPreviewFitScale(t)})`,
+                                     transform: `scaleX(${fitScale})`,
                                     transformOrigin: "left center",
                                   }}
                                 >
