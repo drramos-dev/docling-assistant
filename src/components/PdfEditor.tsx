@@ -85,6 +85,10 @@ type TextItem = {
   color?: string; // hex, sampled from the original render
 };
 
+type NativeTextRun = Omit<TextItem, "id" | "source" | "original" | "current"> & {
+  text: string;
+};
+
 type FontMeta = {
   bold: boolean;
   italic: boolean;
