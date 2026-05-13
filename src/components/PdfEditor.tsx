@@ -376,30 +376,62 @@ export default function PdfEditor() {
     try {
       const doc = await PDFDocument.load(pdfBytes);
       const helv = await doc.embedFont(StandardFonts.Helvetica);
+      const fontCache = new Map<StandardFonts, PDFFont>();
+      fontCache.set(StandardFonts.Helvetica, helv);
+      const getFont = async (name: StandardFonts) => {
+        let f = fontCache.get(name);
+        if (!f) {
+          f = await doc.embedFont(name);
+          fontCache.set(name, f);
+        }
+        return f;
+      };
       const docPages = doc.getPages();
 
-      // 1. Apply edited existing text: whiteout + redraw
+      // 1. Apply edited existing text: whiteout + redraw (rotation-aware)
       for (const it of textItems) {
         if (it.current === it.original) continue;
         const page = docPages[it.page - 1];
         if (!page) continue;
-        // Cover original text with white rectangle (slightly padded)
-        const pad = it.pdfFontSize * 0.15;
+        const stdFont = pickStdFont(it.fontName);
+        const font = await getFont(stdFont);
+        const angle = it.pdfRotationDeg;
+        const rad = (angle * Math.PI) / 180;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        const ascent = it.pdfFontSize * 0.85;
+        const descent = it.pdfFontSize * 0.25;
+        const w = it.pdfWidth + it.pdfFontSize * 0.2;
+        const h = ascent + descent;
+        // Whitebox bottom-left in PDF space (rotated rectangle starts at this anchor)
+        // We want it to start at (pdfX - small pad along baseline, pdfBaselineY - descent perpendicular)
+        const padAlong = it.pdfFontSize * 0.1;
+        const ox = it.pdfX - padAlong * cos - -descent * sin;
+        const oy = it.pdfBaselineY - padAlong * sin - descent * cos;
         page.drawRectangle({
-          x: it.pdfX - pad,
-          y: it.pdfBaselineY - it.pdfFontSize * 0.25,
-          width: it.pdfWidth + pad * 2,
-          height: it.pdfFontSize * 1.2,
+          x: ox,
+          y: oy,
+          width: w,
+          height: h,
           color: rgb(1, 1, 1),
           borderWidth: 0,
+          rotate: degrees(angle),
         });
-        // Draw new text at same baseline / size
+        // Draw new text — for OCR items, scale font to fit original width
+        let drawSize = it.pdfFontSize;
+        if (it.source === "ocr" && it.current.length > 0) {
+          const measured = font.widthOfTextAtSize(it.current, drawSize);
+          if (measured > it.pdfWidth && measured > 0) {
+            drawSize = drawSize * (it.pdfWidth / measured);
+          }
+        }
         page.drawText(it.current, {
           x: it.pdfX,
           y: it.pdfBaselineY,
-          size: it.pdfFontSize,
-          font: helv,
+          size: drawSize,
+          font,
           color: rgb(0, 0, 0),
+          rotate: degrees(angle),
         });
       }
 
