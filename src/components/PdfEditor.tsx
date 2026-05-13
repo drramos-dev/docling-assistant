@@ -260,8 +260,24 @@ export default function PdfEditor() {
       ratio: number;
       rotation: number;
       usedFont: "original" | "fallback";
+      bold?: boolean;
+      italic?: boolean;
     }>;
-    fallbackItems: Array<{ page: number; text: string; fontName?: string }>;
+    fallbackItems: Array<{
+      page: number;
+      text: string;
+      fontName?: string;
+      bold?: boolean;
+      italic?: boolean;
+      variant?: string;
+    }>;
+    boldMismatches: Array<{
+      page: number;
+      original: string;
+      current: string;
+      reason: string;
+      rotation: number;
+    }>;
   };
   const [exportReport, setExportReport] = useState<ExportReport | null>(null);
 
@@ -733,6 +749,7 @@ export default function PdfEditor() {
         skipped: 0,
         mismatches: [],
         fallbackItems: [],
+        boldMismatches: [],
       };
 
       // 1. Apply edited existing text: whiteout + redraw (rotation-aware)
@@ -741,6 +758,9 @@ export default function PdfEditor() {
         report.edited++;
         const page = docPages[it.page - 1];
         if (!page) continue;
+        const meta = it.pdfjsFontId ? fontMeta[it.pdfjsFontId] : undefined;
+        const isBold = !!meta?.bold;
+        const isItalic = !!meta?.italic;
         const customFont = await getCustomFont(it.pdfjsFontId);
         let font: PDFFont;
         let usedFont: "original" | "fallback";
@@ -755,17 +775,22 @@ export default function PdfEditor() {
             page: it.page,
             text: it.original,
             fontName: it.fontName,
+            bold: isBold,
+            italic: isItalic,
           });
           continue;
         } else {
-          const meta = it.pdfjsFontId ? fontMeta[it.pdfjsFontId] : undefined;
-          font = await getFont(pickStdFont(it.fontName, meta));
+          const variant = pickStdFont(it.fontName, meta);
+          font = await getFont(variant);
           usedFont = "fallback";
           report.fallbackUsed++;
           report.fallbackItems.push({
             page: it.page,
             text: it.original,
             fontName: it.fontName,
+            bold: isBold,
+            italic: isItalic,
+            variant,
           });
         }
         const angle = it.pdfRotationDeg;
@@ -808,7 +833,9 @@ export default function PdfEditor() {
         const expected =
           (it.pdfWidth * it.current.length) / Math.max(1, it.original.length);
         const ratio = finalMeasured / Math.max(1, expected);
-        if (Math.abs(ratio - 1) > 0.18 || Math.abs(drawSize - it.pdfFontSize) > 0.5) {
+        const widthTol = isBold ? 0.1 : 0.18;
+        const sizeTol = isBold ? 0.3 : 0.5;
+        if (Math.abs(ratio - 1) > widthTol || Math.abs(drawSize - it.pdfFontSize) > sizeTol) {
           report.mismatches.push({
             page: it.page,
             original: it.original,
@@ -818,7 +845,33 @@ export default function PdfEditor() {
             ratio,
             rotation: angle,
             usedFont,
+            bold: isBold,
+            italic: isItalic,
           });
+        }
+        if (isBold) {
+          const reasons: string[] = [];
+          if (Math.abs(ratio - 1) > 0.1)
+            reasons.push(`largura ${(ratio * 100).toFixed(0)}%`);
+          if (Math.abs(drawSize - it.pdfFontSize) > 0.3)
+            reasons.push(
+              `altura ${drawSize.toFixed(1)}/${it.pdfFontSize.toFixed(1)}pt`,
+            );
+          if (Math.abs(angle - it.pdfRotationDeg) > 0.5)
+            reasons.push(
+              `rotação ${angle.toFixed(1)}/${it.pdfRotationDeg.toFixed(1)}°`,
+            );
+          if (usedFont === "fallback")
+            reasons.push("fonte substituta");
+          if (reasons.length) {
+            report.boldMismatches.push({
+              page: it.page,
+              original: it.original,
+              current: it.current,
+              reason: reasons.join(" · "),
+              rotation: angle,
+            });
+          }
         }
         page.drawText(it.current, {
           x: it.pdfX,
@@ -1171,11 +1224,56 @@ export default function PdfEditor() {
                 )}
               </p>
               {exportReport.fallbackUsed > 0 && !forceOriginalFont && (
-                <div className="text-[11px] rounded border border-amber-300/60 bg-amber-50 text-amber-900 px-2 py-1.5 leading-snug">
-                  Não foi possível extrair a fonte original de{" "}
-                  {exportReport.fallbackUsed} trecho(s); foi usada uma fonte padrão
-                  (Helvetica/Times/Courier) como substituta. Ative "Forçar fonte
-                  original" para impedir substituições.
+                <div className="text-[11px] rounded border border-amber-300/60 bg-amber-50 text-amber-900 px-2 py-1.5 leading-snug space-y-1">
+                  <div>
+                    Não foi possível extrair a fonte original de{" "}
+                    {exportReport.fallbackUsed} trecho(s); foi usada uma variante
+                    padrão equivalente:
+                  </div>
+                  <ul className="max-h-28 overflow-auto space-y-0.5">
+                    {exportReport.fallbackItems
+                      .filter((f) => f.variant)
+                      .slice(0, 6)
+                      .map((f, i) => (
+                        <li key={i} className="truncate">
+                          · p.{f.page} "{f.text}" →{" "}
+                          <span className="font-medium">{f.variant}</span>
+                          {(f.bold || f.italic) && (
+                            <span className="text-amber-700/80">
+                              {" "}
+                              · {f.bold ? "bold" : ""}
+                              {f.bold && f.italic ? "+" : ""}
+                              {f.italic ? "italic" : ""}
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              )}
+              {exportReport.boldMismatches.length > 0 && (
+                <div className="space-y-1">
+                  <p className="text-[11px] font-medium text-muted-foreground">
+                    Divergências em trechos em negrito:
+                  </p>
+                  <ul className="text-[11px] space-y-1 max-h-40 overflow-auto">
+                    {exportReport.boldMismatches.slice(0, 8).map((m, i) => (
+                      <li
+                        key={i}
+                        className="rounded border border-amber-300/60 bg-amber-50 text-amber-900 px-2 py-1 leading-snug"
+                      >
+                        <div className="truncate font-semibold">
+                          p.{m.page} · "{m.current}"
+                        </div>
+                        <div>{m.reason}</div>
+                      </li>
+                    ))}
+                    {exportReport.boldMismatches.length > 8 && (
+                      <li className="text-muted-foreground">
+                        +{exportReport.boldMismatches.length - 8} mais…
+                      </li>
+                    )}
+                  </ul>
                 </div>
               )}
               {exportReport.skipped > 0 && (
