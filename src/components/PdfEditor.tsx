@@ -109,10 +109,14 @@ function hexToRgb(hex: string) {
   return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 };
 }
 
-function pickStdFont(fontName?: string): StandardFonts {
+function pickStdFont(
+  fontName?: string,
+  flags?: { bold?: boolean; italic?: boolean },
+): StandardFonts {
   const n = (fontName || "").toLowerCase();
-  const isBold = /bold|black|heavy|semibold/.test(n);
-  const isItalic = /italic|oblique/.test(n);
+  const isBold =
+    flags?.bold ?? /bold|black|heavy|semibold|demibold|extrabold/.test(n);
+  const isItalic = flags?.italic ?? /italic|oblique/.test(n);
   if (/times|serif|roman|georgia/.test(n)) {
     if (isBold && isItalic) return StandardFonts.TimesRomanBoldItalic;
     if (isBold) return StandardFonts.TimesRomanBold;
@@ -323,6 +327,9 @@ export default function PdfEditor() {
 
   const pdfDocRef = useRef<PdfDocumentProxy | null>(null);
   const fontDataRef = useRef<Map<string, Uint8Array>>(new Map());
+  const [fontMeta, setFontMeta] = useState<
+    Record<string, { bold: boolean; italic: boolean; name?: string }>
+  >({});
 
   const loadPdf = useCallback(async (bytes: Uint8Array) => {
     try {
@@ -414,14 +421,32 @@ export default function PdfEditor() {
             for (const it of textItems) {
               if (it.page === i && it.pdfjsFontId) ids.add(it.pdfjsFontId);
             }
+            const newMeta: Record<string, { bold: boolean; italic: boolean; name?: string }> = {};
             for (const id of ids) {
-              if (fontDataRef.current.has(id)) continue;
               const commonObjs = (page as unknown as { commonObjs: { has(id: string): boolean; get(id: string): unknown } }).commonObjs;
               if (!commonObjs.has(id)) continue;
-              const f = commonObjs.get(id) as { data?: Uint8Array; mimetype?: string };
-              if (f && f.data && f.data.byteLength > 0) {
+              const f = commonObjs.get(id) as {
+                data?: Uint8Array;
+                mimetype?: string;
+                bold?: boolean;
+                italic?: boolean;
+                black?: boolean;
+                name?: string;
+              };
+              if (f?.data && f.data.byteLength > 0 && !fontDataRef.current.has(id)) {
                 fontDataRef.current.set(id, f.data);
               }
+              const nm = (f?.name || "").toLowerCase();
+              const bold =
+                !!f?.bold ||
+                !!f?.black ||
+                /bold|black|heavy|semibold|demibold|extrabold/.test(nm);
+              const italic =
+                !!f?.italic || /italic|oblique/.test(nm);
+              newMeta[id] = { bold, italic, name: f?.name };
+            }
+            if (Object.keys(newMeta).length) {
+              setFontMeta((prev) => ({ ...prev, ...newMeta }));
             }
           } catch {
             /* font extraction is best-effort */
@@ -733,7 +758,8 @@ export default function PdfEditor() {
           });
           continue;
         } else {
-          font = await getFont(pickStdFont(it.fontName));
+          const meta = it.pdfjsFontId ? fontMeta[it.pdfjsFontId] : undefined;
+          font = await getFont(pickStdFont(it.fontName, meta));
           usedFont = "fallback";
           report.fallbackUsed++;
           report.fallbackItems.push({
@@ -1322,6 +1348,21 @@ export default function PdfEditor() {
                         .map((t) => {
                           const isEdited = t.current !== t.original;
                           const isEditing = editingItemId === t.id;
+                          const meta = t.pdfjsFontId ? fontMeta[t.pdfjsFontId] : undefined;
+                          const inferred = pickStdFont(t.fontName, meta);
+                          const isBold =
+                            meta?.bold ??
+                            /Bold/.test(inferred) ??
+                            false;
+                          const isItalic =
+                            meta?.italic ??
+                            /Italic|Oblique/.test(inferred) ??
+                            false;
+                          const fontFamily = /Times/.test(inferred)
+                            ? "'Times New Roman', Times, serif"
+                            : /Courier/.test(inferred)
+                            ? "'Courier New', Courier, monospace"
+                            : "Helvetica, Arial, sans-serif";
                           return (
                             <div
                               key={t.id}
@@ -1370,7 +1411,9 @@ export default function PdfEditor() {
                                     fontSize: t.height,
                                     lineHeight: 1,
                                     color: "#000",
-                                    fontFamily: "Helvetica, Arial, sans-serif",
+                                    fontFamily,
+                                    fontWeight: isBold ? 700 : 400,
+                                    fontStyle: isItalic ? "italic" : "normal",
                                     transform: `scaleX(${getPreviewFitScale(t)})`,
                                     transformOrigin: "left center",
                                   }}
@@ -1381,7 +1424,9 @@ export default function PdfEditor() {
                                     fontSize: t.height,
                                     lineHeight: 1,
                                     color: "#000",
-                                    fontFamily: "Helvetica, Arial, sans-serif",
+                                    fontFamily,
+                                    fontWeight: isBold ? 700 : 400,
+                                    fontStyle: isItalic ? "italic" : "normal",
                                     whiteSpace: "pre",
                                     display: "inline-block",
                                     transform: `scaleX(${getPreviewFitScale(t)})`,
