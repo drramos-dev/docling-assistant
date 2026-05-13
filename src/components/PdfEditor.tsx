@@ -116,6 +116,82 @@ export default function PdfEditor() {
   const [textItems, setTextItems] = useState<TextItem[]>([]);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [showEditLayer, setShowEditLayer] = useState(true);
+  const [ocrRunning, setOcrRunning] = useState(false);
+  const [ocrProgress, setOcrProgress] = useState(0);
+
+  const runOcr = useCallback(async () => {
+    const pdf = pdfDocRef.current;
+    if (!pdf) return;
+    setOcrRunning(true);
+    setOcrProgress(0);
+    try {
+      const Tesseract = await import("tesseract.js");
+      const worker = await Tesseract.createWorker(["por", "eng"], 1, {
+        logger: (m: { status: string; progress: number }) => {
+          if (m.status === "recognizing text") setOcrProgress(m.progress);
+        },
+      });
+      const newItems: TextItem[] = [];
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i);
+        const viewport = page.getViewport({ scale: RENDER_SCALE * 1.3 }); // higher res for OCR
+        const canvas = document.createElement("canvas");
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        const ctx = canvas.getContext("2d")!;
+        await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+        const { data } = await worker.recognize(canvas);
+        const ocrScale = RENDER_SCALE / (RENDER_SCALE * 1.3); // back to display scale
+        const pdfScale = 1 / (RENDER_SCALE * 1.3); // OCR canvas px → pdf user space
+        const words = (data as { words?: Array<{ text: string; bbox: { x0: number; y0: number; x1: number; y1: number } }> }).words || [];
+        for (const w of words) {
+          if (!w.text || !w.text.trim()) continue;
+          const bw = w.bbox.x1 - w.bbox.x0;
+          const bh = w.bbox.y1 - w.bbox.y0;
+          const dispX = w.bbox.x0 * ocrScale;
+          const dispY = w.bbox.y0 * ocrScale;
+          const dispW = bw * ocrScale;
+          const dispH = bh * ocrScale;
+          // pdf-space: y is bottom-up, height of page in pdf units
+          const pageH = page.getViewport({ scale: 1 }).height;
+          const pdfX = w.bbox.x0 * pdfScale;
+          const pdfBaselineY = pageH - w.bbox.y1 * pdfScale; // baseline ~ bottom of bbox
+          const pdfWidth = bw * pdfScale;
+          const pdfFontSize = bh * pdfScale * 0.9;
+          newItems.push({
+            id: uid(),
+            page: i,
+            x: dispX,
+            y: dispY,
+            width: dispW,
+            height: dispH,
+            rotationDeg: 0,
+            pdfX,
+            pdfBaselineY,
+            pdfWidth,
+            pdfFontSize,
+            pdfRotationDeg: 0,
+            source: "ocr",
+            original: w.text,
+            current: w.text,
+          });
+        }
+      }
+      await worker.terminate();
+      setTextItems((prev) => {
+        // Drop previous OCR items, keep native ones
+        const native = prev.filter((p) => p.source === "native");
+        return [...native, ...newItems];
+      });
+      toast.success(`OCR concluído: ${newItems.length} palavras detectadas`);
+    } catch (err) {
+      console.error(err);
+      toast.error("Falha ao executar OCR");
+    } finally {
+      setOcrRunning(false);
+      setOcrProgress(0);
+    }
+  }, []);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRefs = useRef<Map<number, HTMLCanvasElement>>(new Map());
