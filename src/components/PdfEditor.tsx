@@ -552,12 +552,13 @@ export default function PdfEditor() {
                 current: merged.text,
               };
             } else {
+              const { text, ...rest } = run;
               items.push({
                 id: uid(),
-                ...run,
+                ...rest,
                 source: "native",
-                original: run.text,
-                current: run.text,
+                original: text,
+                current: text,
               });
             }
           });
