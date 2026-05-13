@@ -535,6 +535,19 @@ export default function PdfEditor() {
   const [mergeThresholds, setMergeThresholds] = useState<MergeThresholds>(DEFAULT_MERGE_THRESHOLDS);
   const [debugMerge, setDebugMerge] = useState(false);
   const [mergeLog, setMergeLog] = useState<PageMergeLog[]>([]);
+  // Per-font correction for the preview font-size scale (default 1.35× to
+  // convert pdf.js cap-height into CSS em-box). Keyed by pdfjsFontId; the
+  // special "_default" entry applies to items without a font id.
+  const [previewFontScale, setPreviewFontScale] = useState<Record<string, number>>({});
+  // Per-font multiplier for the auto-coverage whiteout padding. 1 = use the
+  // computed pad as-is; >1 grows the box for fonts that overshoot.
+  const [whiteoutFontFactor, setWhiteoutFontFactor] = useState<Record<string, number>>({});
+  // When enabled, padX/padTop/padBottom of the whiteout are derived from
+  // pdf.js metrics + per-font factor so the original glyph is always covered.
+  const [autoCoverage, setAutoCoverage] = useState(true);
+  // Visual verification overlay: highlight items whose whiteout is smaller
+  // than the measured glyph bounding box.
+  const [showCoverageCheck, setShowCoverageCheck] = useState(true);
   const rawPageRunsRef = useRef<Record<number, NativeTextRun[]>>({});
   // ---- Docling extraction mode ----
   type ExtractionMode = "pdfjs" | "docling";
