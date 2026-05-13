@@ -89,6 +89,67 @@ type NativeTextRun = Omit<TextItem, "id" | "source" | "original" | "current"> & 
   text: string;
 };
 
+type MergeThresholds = {
+  gapMul: number;
+  gapMin: number;
+  baselineMul: number;
+  baselineMin: number;
+  sizeMul: number;
+  sizeMin: number;
+};
+
+const DEFAULT_MERGE_THRESHOLDS: MergeThresholds = {
+  gapMul: 0.9,
+  gapMin: 12,
+  baselineMul: 0.2,
+  baselineMin: 1.8,
+  sizeMul: 0.08,
+  sizeMin: 0.8,
+};
+
+type RunDebug = {
+  text: string;
+  page: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  pdfX: number;
+  pdfBaselineY: number;
+  pdfWidth: number;
+  pdfFontSize: number;
+  rotationDeg: number;
+  pdfjsFontId?: string;
+  fontName?: string;
+};
+
+type PageMergeLog = {
+  page: number;
+  rawCount: number;
+  mergedCount: number;
+  raw: RunDebug[];
+  merged: RunDebug[];
+  merges: Array<{ from: number; into: number; gap: number; baselineDelta: number; sizeDelta: number }>;
+};
+
+function runDebugFromNative(r: NativeTextRun): RunDebug {
+  return {
+    text: r.text,
+    page: r.page,
+    x: r.x,
+    y: r.y,
+    width: r.width,
+    height: r.height,
+    pdfX: r.pdfX,
+    pdfBaselineY: r.pdfBaselineY,
+    pdfWidth: r.pdfWidth,
+    pdfFontSize: r.pdfFontSize,
+    rotationDeg: r.rotationDeg,
+    pdfjsFontId: r.pdfjsFontId,
+    fontName: r.fontName,
+  };
+}
+
 type FontMeta = {
   bold: boolean;
   italic: boolean;
