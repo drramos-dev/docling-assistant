@@ -1088,6 +1088,18 @@ export default function PdfEditor() {
         const isBold = !!meta?.bold;
         const isItalic = !!meta?.italic;
         const angle = it.pdfRotationDeg;
+        const fontBytes = it.pdfjsFontId ? fontDataRef.current.get(it.pdfjsFontId) : undefined;
+        if (forceOriginalFont && !hasOriginalStyle(it, meta, fontBytes)) {
+          report.skipped++;
+          report.fallbackItems.push({
+            page: it.page,
+            text: it.original,
+            fontName: it.fontName,
+            bold: isBold,
+            italic: isItalic,
+          });
+          continue;
+        }
         const customFont = forceOriginalFont ? await getCustomFont(it.pdfjsFontId) : null;
         let font: PDFFont;
         let usedFont: "original" | "fallback";
