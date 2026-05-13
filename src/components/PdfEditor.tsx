@@ -215,9 +215,10 @@ function measureTextWidth(
 
 function getPreviewFitScale(t: TextItem, family?: string, bold?: boolean, italic?: boolean) {
   if (!t.current) return 1;
-  const measured = measureTextWidth(t.current, t.height, family, bold, italic);
-  if (measured <= 0) return 1;
-  return Math.min(1, t.width / measured);
+  void family;
+  void bold;
+  void italic;
+  return 1;
 }
 
 function makeTextImage(
@@ -236,10 +237,10 @@ function makeTextImage(
   measure.font = font;
   const metrics = measure.measureText(text);
   const measuredWidth = Math.max(1, metrics.width);
-  const fit = measuredWidth > maxWidth ? maxWidth / measuredWidth : 1;
+  void maxWidth;
   const ascent = metrics.actualBoundingBoxAscent || fontSize * 0.85;
   const descent = metrics.actualBoundingBoxDescent || fontSize * 0.25;
-  const width = Math.max(1, Math.min(maxWidth, measuredWidth * fit) + pad * 2);
+  const width = Math.max(1, measuredWidth + pad * 2);
   const height = Math.max(1, ascent + descent + pad * 2);
   const canvas = document.createElement("canvas");
   canvas.width = Math.ceil(width * scale);
@@ -250,7 +251,6 @@ function makeTextImage(
   ctx.fillStyle = color;
   ctx.textBaseline = "alphabetic";
   ctx.translate(pad, pad + ascent);
-  ctx.scale(fit, 1);
   ctx.fillText(text, 0, 0);
   return { dataUrl: canvas.toDataURL("image/png"), width, height, baselineOffset: pad + ascent, leftPad: pad };
 }
