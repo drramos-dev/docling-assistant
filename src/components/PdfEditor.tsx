@@ -303,6 +303,7 @@ export default function PdfEditor() {
   const [sigOpen, setSigOpen] = useState(false);
 
   const pdfDocRef = useRef<PdfDocumentProxy | null>(null);
+  const fontDataRef = useRef<Map<string, Uint8Array>>(new Map());
 
   const loadPdf = useCallback(async (bytes: Uint8Array) => {
     try {
@@ -355,6 +356,7 @@ export default function PdfEditor() {
             pdfFontSize,
             pdfRotationDeg,
             fontName: fontStyle?.fontFamily,
+            pdfjsFontId: (raw as { fontName?: string }).fontName,
             source: "native",
             original: raw.str,
             current: raw.str,
