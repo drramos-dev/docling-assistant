@@ -84,6 +84,14 @@ type TextItem = {
   confidence?: number;
 };
 
+type FontMeta = {
+  bold: boolean;
+  italic: boolean;
+  name?: string;
+  loadedName?: string;
+  cssFamily?: string;
+};
+
 type OcrWord = {
   page: number;
   text: string;
@@ -135,6 +143,28 @@ function pickStdFont(
   return StandardFonts.Helvetica;
 }
 
+function safeFontFamilyId(id: string) {
+  return `PdfOriginal_${id.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+}
+
+function stdFontCssFamily(font: StandardFonts) {
+  const name = String(font);
+  if (/Times/i.test(name)) return "'Times New Roman', Times, serif";
+  if (/Courier/i.test(name)) return "'Courier New', Courier, monospace";
+  return "Helvetica, Arial, sans-serif";
+}
+
+function getItemFontStyle(t: TextItem, meta?: FontMeta) {
+  const inferred = pickStdFont(t.fontName, meta);
+  const isBold = meta?.bold ?? /Bold/i.test(String(inferred));
+  const isItalic = meta?.italic ?? /Italic|Oblique/i.test(String(inferred));
+  const fallbackFamily = stdFontCssFamily(inferred);
+  const fontFamily = meta?.cssFamily
+    ? `"${meta.cssFamily}", ${fallbackFamily}`
+    : fallbackFamily;
+  return { fontFamily, isBold, isItalic, inferred };
+}
+
 function getTextBoxStyle(t: TextItem): CSSProperties {
   const hasRot = Math.abs(t.rotationDeg) > 0.5;
   return {
@@ -168,17 +198,23 @@ function getWhiteoutStyle(t: TextItem, strong = false): CSSProperties {
 }
 
 let _measureCtx: CanvasRenderingContext2D | null = null;
-function measureTextWidth(text: string, fontPx: number, family = "Helvetica, Arial, sans-serif") {
+function measureTextWidth(
+  text: string,
+  fontPx: number,
+  family = "Helvetica, Arial, sans-serif",
+  bold = false,
+  italic = false,
+) {
   if (typeof document === "undefined") return text.length * fontPx * 0.55;
   if (!_measureCtx) _measureCtx = document.createElement("canvas").getContext("2d");
   if (!_measureCtx) return text.length * fontPx * 0.55;
-  _measureCtx.font = `${fontPx}px ${family}`;
+  _measureCtx.font = `${italic ? "italic " : ""}${bold ? "700 " : "400 "}${fontPx}px ${family}`;
   return _measureCtx.measureText(text).width;
 }
 
-function getPreviewFitScale(t: TextItem) {
+function getPreviewFitScale(t: TextItem, family?: string, bold?: boolean, italic?: boolean) {
   if (!t.current) return 1;
-  const measured = measureTextWidth(t.current, t.height);
+  const measured = measureTextWidth(t.current, t.height, family, bold, italic);
   if (measured <= 0) return 1;
   return Math.min(1, t.width / measured);
 }
@@ -245,7 +281,7 @@ export default function PdfEditor() {
   const [groupOcrLines, setGroupOcrLines] = useState(true);
   const [ocrEdits, setOcrEdits] = useState<Record<string, string>>({});
   const [replaceMode, setReplaceMode] = useState(true);
-  const [forceOriginalFont, setForceOriginalFont] = useState(false);
+  const [forceOriginalFont, setForceOriginalFont] = useState(true);
   type ExportReport = {
     edited: number;
     customFontUsed: number;
@@ -343,9 +379,8 @@ export default function PdfEditor() {
 
   const pdfDocRef = useRef<PdfDocumentProxy | null>(null);
   const fontDataRef = useRef<Map<string, Uint8Array>>(new Map());
-  const [fontMeta, setFontMeta] = useState<
-    Record<string, { bold: boolean; italic: boolean; name?: string }>
-  >({});
+  const loadedFontFacesRef = useRef<Set<string>>(new Set());
+  const [fontMeta, setFontMeta] = useState<Record<string, FontMeta>>({});
 
   const loadPdf = useCallback(async (bytes: Uint8Array) => {
     try {
@@ -437,7 +472,7 @@ export default function PdfEditor() {
             for (const it of textItems) {
               if (it.page === i && it.pdfjsFontId) ids.add(it.pdfjsFontId);
             }
-            const newMeta: Record<string, { bold: boolean; italic: boolean; name?: string }> = {};
+            const newMeta: Record<string, FontMeta> = {};
             for (const id of ids) {
               const commonObjs = (page as unknown as { commonObjs: { has(id: string): boolean; get(id: string): unknown } }).commonObjs;
               if (!commonObjs.has(id)) continue;
@@ -449,8 +484,29 @@ export default function PdfEditor() {
                 black?: boolean;
                 name?: string;
               };
-              if (f?.data && f.data.byteLength > 0 && !fontDataRef.current.has(id)) {
-                fontDataRef.current.set(id, f.data);
+              let cssFamily: string | undefined;
+              if (f?.data && f.data.byteLength > 0) {
+                const bytes = new Uint8Array(f.data);
+                if (!fontDataRef.current.has(id)) {
+                  fontDataRef.current.set(id, bytes);
+                }
+                if (typeof FontFace !== "undefined" && "fonts" in document) {
+                  const loadedName = safeFontFamilyId(id);
+                  cssFamily = loadedName;
+                  if (!loadedFontFacesRef.current.has(loadedName)) {
+                    try {
+                      const face = new FontFace(loadedName, bytes, {
+                        weight: f?.bold || f?.black ? "700" : "400",
+                        style: f?.italic ? "italic" : "normal",
+                      });
+                      await face.load();
+                      document.fonts.add(face);
+                      loadedFontFacesRef.current.add(loadedName);
+                    } catch {
+                      cssFamily = undefined;
+                    }
+                  }
+                }
               }
               const nm = (f?.name || "").toLowerCase();
               const bold =
@@ -459,7 +515,7 @@ export default function PdfEditor() {
                 /bold|black|heavy|semibold|demibold|extrabold/.test(nm);
               const italic =
                 !!f?.italic || /italic|oblique/.test(nm);
-              newMeta[id] = { bold, italic, name: f?.name };
+              newMeta[id] = { bold, italic, name: f?.name, loadedName: cssFamily, cssFamily };
             }
             if (Object.keys(newMeta).length) {
               setFontMeta((prev) => ({ ...prev, ...newMeta }));
@@ -1447,20 +1503,8 @@ export default function PdfEditor() {
                           const isEdited = t.current !== t.original;
                           const isEditing = editingItemId === t.id;
                           const meta = t.pdfjsFontId ? fontMeta[t.pdfjsFontId] : undefined;
-                          const inferred = pickStdFont(t.fontName, meta);
-                          const isBold =
-                            meta?.bold ??
-                            /Bold/.test(inferred) ??
-                            false;
-                          const isItalic =
-                            meta?.italic ??
-                            /Italic|Oblique/.test(inferred) ??
-                            false;
-                          const fontFamily = /Times/.test(inferred)
-                            ? "'Times New Roman', Times, serif"
-                            : /Courier/.test(inferred)
-                            ? "'Courier New', Courier, monospace"
-                            : "Helvetica, Arial, sans-serif";
+                          const { fontFamily, isBold, isItalic } = getItemFontStyle(t, meta);
+                          const fitScale = getPreviewFitScale(t, fontFamily, isBold, isItalic);
                           return (
                             <div
                               key={t.id}
@@ -1512,7 +1556,7 @@ export default function PdfEditor() {
                                     fontFamily,
                                     fontWeight: isBold ? 700 : 400,
                                     fontStyle: isItalic ? "italic" : "normal",
-                                    transform: `scaleX(${getPreviewFitScale(t)})`,
+                                     transform: `scaleX(${fitScale})`,
                                     transformOrigin: "left center",
                                   }}
                                 />
@@ -1527,7 +1571,7 @@ export default function PdfEditor() {
                                     fontStyle: isItalic ? "italic" : "normal",
                                     whiteSpace: "pre",
                                     display: "inline-block",
-                                    transform: `scaleX(${getPreviewFitScale(t)})`,
+                                     transform: `scaleX(${fitScale})`,
                                     transformOrigin: "left center",
                                   }}
                                 >
