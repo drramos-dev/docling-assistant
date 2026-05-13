@@ -490,6 +490,7 @@ export default function PdfEditor() {
         const viewport = page.getViewport({ scale: RENDER_SCALE });
         dims.push({ width: viewport.width, height: viewport.height });
         const tc = await page.getTextContent();
+        const pageRuns: NativeTextRun[] = [];
         for (const raw of tc.items as Array<{
           str: string;
           transform: number[];
@@ -514,8 +515,7 @@ export default function PdfEditor() {
           const fontStyle = (
             (tc.styles as Record<string, { fontFamily?: string }>) || {}
           )[(raw as { fontName?: string }).fontName || ""];
-          items.push({
-            id: uid(),
+          pageRuns.push({
             page: i,
             x,
             y: topY,
@@ -529,11 +529,38 @@ export default function PdfEditor() {
             pdfRotationDeg,
             fontName: fontStyle?.fontFamily,
             pdfjsFontId: (raw as { fontName?: string }).fontName,
-            source: "native",
-            original: raw.str,
-            current: raw.str,
+            text: raw.str,
           });
         }
+        pageRuns
+          .sort((a, b) => a.pdfBaselineY - b.pdfBaselineY || a.pdfX - b.pdfX)
+          .forEach((run) => {
+            const last = items[items.length - 1];
+            if (last?.source === "native" && sameNativeRun({ ...last, text: last.original }, run)) {
+              const merged = mergeNativeRun({ ...last, text: last.original }, run);
+              items[items.length - 1] = {
+                ...last,
+                x: merged.x,
+                y: merged.y,
+                width: merged.width,
+                height: merged.height,
+                pdfX: merged.pdfX,
+                pdfBaselineY: merged.pdfBaselineY,
+                pdfWidth: merged.pdfWidth,
+                pdfFontSize: merged.pdfFontSize,
+                original: merged.text,
+                current: merged.text,
+              };
+            } else {
+              items.push({
+                id: uid(),
+                ...run,
+                source: "native",
+                original: run.text,
+                current: run.text,
+              });
+            }
+          });
       }
       setTextItems(items);
       setPages(dims);
