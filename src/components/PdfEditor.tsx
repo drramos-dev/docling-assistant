@@ -2168,7 +2168,7 @@ export default function PdfEditor() {
                             </div>
                           </div>
                         ))}
-                    {/* Whiteout preview for edited original text */}
+                    {/* Whiteout preview for edited original text + visual coverage check */}
                     {allTextItems
                       .filter(
                         (t) =>
@@ -2181,12 +2181,98 @@ export default function PdfEditor() {
                         const fontBytes = t.pdfjsFontId ? fontDataRef.current.get(t.pdfjsFontId) : undefined;
                         return hasOriginalStyle(t, meta, fontBytes);
                       })
-                      .map((t) => (
-                        <div
-                          key={`whiteout-${t.id}`}
-                          style={getWhiteoutStyle(t, replaceMode)}
-                        />
-                      ))}
+                      .map((t) => {
+                        const fontKey = t.pdfjsFontId || "_default";
+                        const meta = t.pdfjsFontId ? fontMeta[t.pdfjsFontId] : undefined;
+                        const { fontFamily, isBold, isItalic } = getItemFontStyle(t, meta);
+                        const previewScale = previewFontScale[fontKey] ?? 1.35;
+                        const fitScale = getPreviewFitScale(t, fontFamily, isBold, isItalic);
+                        const fittedFontSize = t.height * fitScale * previewScale;
+                        const fontFactor = whiteoutFontFactor[fontKey] ?? 1;
+                        const pad = computeWhiteoutPad(t, replaceMode, {
+                          autoCoverage,
+                          fontFactor,
+                          isBold,
+                        });
+                        const hasRot = Math.abs(t.rotationDeg) > 0.5;
+                        const whiteoutW = t.width + pad.padX * 2;
+                        const whiteoutH = t.height + pad.padTop + pad.padBottom;
+                        // Measure the original glyph box at the original
+                        // pdf.js metrics so we know the actual inked area on
+                        // the canvas; if the whiteout is smaller, flag it.
+                        const orig = measureGlyphBox(
+                          t.original,
+                          t.height * previewScale,
+                          fontFamily,
+                          isBold,
+                          isItalic,
+                        );
+                        const insufficient =
+                          showCoverageCheck &&
+                          (orig.height > whiteoutH + 0.5 || orig.width > whiteoutW + 0.5);
+                        // Also check that the replacement fits inside the
+                        // whiteout box at the chosen preview scale.
+                        const replacement = measureGlyphBox(
+                          t.current,
+                          fittedFontSize,
+                          fontFamily,
+                          isBold,
+                          isItalic,
+                        );
+                        const replacementOverflow =
+                          showCoverageCheck &&
+                          (replacement.height > whiteoutH + 0.5 ||
+                            replacement.width > whiteoutW + 0.5);
+                        return (
+                          <div key={`whiteout-wrap-${t.id}`} className="pointer-events-none">
+                            <div
+                              key={`whiteout-${t.id}`}
+                              style={whiteoutStyleFromPad(t, pad, hasRot)}
+                            />
+                            {(insufficient || replacementOverflow) && (
+                              <>
+                                <div
+                                  style={{
+                                    position: "absolute",
+                                    left: t.x - pad.padX,
+                                    top: hasRot
+                                      ? t.y + t.height + pad.padBottom
+                                      : t.y - pad.padTop,
+                                    width: whiteoutW,
+                                    height: whiteoutH,
+                                    transform: hasRot
+                                      ? `translateY(-100%) rotate(${t.rotationDeg}deg)`
+                                      : undefined,
+                                    transformOrigin: hasRot ? "0 100%" : "top left",
+                                    outline: "2px solid rgba(220,38,38,0.95)",
+                                    background: "rgba(220,38,38,0.10)",
+                                    boxShadow:
+                                      "0 0 0 1px rgba(255,255,255,0.6) inset",
+                                  }}
+                                />
+                                <div
+                                  style={{
+                                    position: "absolute",
+                                    left: t.x - pad.padX,
+                                    top: Math.max(0, (hasRot ? t.y + t.height : t.y) - pad.padTop - 28),
+                                    fontSize: 10,
+                                    lineHeight: "12px",
+                                    padding: "2px 6px",
+                                    background: "rgba(220,38,38,0.95)",
+                                    color: "#fff",
+                                    borderRadius: 3,
+                                    whiteSpace: "nowrap",
+                                    fontFamily: "ui-monospace, monospace",
+                                    boxShadow: "0 1px 3px rgba(0,0,0,0.25)",
+                                  }}
+                                >
+                                  COBERTURA INSUFICIENTE · {fontKey} · whiteout {whiteoutW.toFixed(1)}×{whiteoutH.toFixed(1)} · glyph {Math.max(orig.width, replacement.width).toFixed(1)}×{Math.max(orig.height, replacement.height).toFixed(1)} · scale {previewScale.toFixed(2)}× · fator {fontFactor.toFixed(2)}
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        );
+                      })}
                     {/* Editable existing text layer */}
                     {showEditLayer &&
                       allTextItems
