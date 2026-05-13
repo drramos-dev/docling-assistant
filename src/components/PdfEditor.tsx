@@ -278,8 +278,8 @@ function makeTextImage(
     metrics = measure.measureText(text);
     measuredWidth = Math.max(1, metrics.width);
   }
-  const ascent = metrics.actualBoundingBoxAscent || fontSize * 0.85;
-  const descent = metrics.actualBoundingBoxDescent || fontSize * 0.25;
+  const ascent = metrics.actualBoundingBoxAscent || drawFontSize * 0.85;
+  const descent = metrics.actualBoundingBoxDescent || drawFontSize * 0.25;
   const width = Math.max(1, measuredWidth + pad * 2);
   const height = Math.max(1, ascent + descent + pad * 2);
   const canvas = document.createElement("canvas");
