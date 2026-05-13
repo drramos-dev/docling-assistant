@@ -215,10 +215,14 @@ function measureTextWidth(
 
 function getPreviewFitScale(t: TextItem, family?: string, bold?: boolean, italic?: boolean) {
   if (!t.current) return 1;
-  void family;
-  void bold;
-  void italic;
-  return 1;
+  const measured = measureTextWidth(t.current, t.height, family, bold, italic);
+  if (measured <= 0 || measured <= t.width) return 1;
+  return Math.max(0.2, t.width / measured);
+}
+
+function hasOriginalStyle(t: TextItem, meta?: FontMeta, fontBytes?: Uint8Array) {
+  if (t.source !== "native") return false;
+  return !!meta?.cssFamily || !!fontBytes?.byteLength;
 }
 
 function makeTextImage(
@@ -232,12 +236,18 @@ function makeTextImage(
 ) {
   const scale = 4;
   const pad = Math.max(0.5, fontSize * 0.08);
-  const font = `${italic ? "italic " : ""}${bold ? "700 " : "400 "}${fontSize}px ${fontFamily}`;
+  let drawFontSize = fontSize;
+  let font = `${italic ? "italic " : ""}${bold ? "700 " : "400 "}${drawFontSize}px ${fontFamily}`;
   const measure = document.createElement("canvas").getContext("2d")!;
   measure.font = font;
-  const metrics = measure.measureText(text);
+  let metrics = measure.measureText(text);
   const measuredWidth = Math.max(1, metrics.width);
-  void maxWidth;
+  if (measuredWidth > maxWidth) {
+    drawFontSize = Math.max(1, fontSize * (maxWidth / measuredWidth));
+    font = `${italic ? "italic " : ""}${bold ? "700 " : "400 "}${drawFontSize}px ${fontFamily}`;
+    measure.font = font;
+    metrics = measure.measureText(text);
+  }
   const ascent = metrics.actualBoundingBoxAscent || fontSize * 0.85;
   const descent = metrics.actualBoundingBoxDescent || fontSize * 0.25;
   const width = Math.max(1, measuredWidth + pad * 2);
