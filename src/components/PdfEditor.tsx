@@ -241,6 +241,25 @@ export default function PdfEditor() {
   const [groupOcrLines, setGroupOcrLines] = useState(true);
   const [ocrEdits, setOcrEdits] = useState<Record<string, string>>({});
   const [replaceMode, setReplaceMode] = useState(true);
+  const [forceOriginalFont, setForceOriginalFont] = useState(false);
+  type ExportReport = {
+    edited: number;
+    customFontUsed: number;
+    fallbackUsed: number;
+    skipped: number;
+    mismatches: Array<{
+      page: number;
+      original: string;
+      current: string;
+      expectedWidth: number;
+      measuredWidth: number;
+      ratio: number;
+      rotation: number;
+      usedFont: "original" | "fallback";
+    }>;
+    fallbackItems: Array<{ page: number; text: string; fontName?: string }>;
+  };
+  const [exportReport, setExportReport] = useState<ExportReport | null>(null);
 
   const runOcr = useCallback(async () => {
     const pdf = pdfDocRef.current;
@@ -661,14 +680,47 @@ export default function PdfEditor() {
         }
       };
       const docPages = doc.getPages();
+      const report: ExportReport = {
+        edited: 0,
+        customFontUsed: 0,
+        fallbackUsed: 0,
+        skipped: 0,
+        mismatches: [],
+        fallbackItems: [],
+      };
 
       // 1. Apply edited existing text: whiteout + redraw (rotation-aware)
       for (const it of allTextItems) {
         if (it.current === it.original) continue;
+        report.edited++;
         const page = docPages[it.page - 1];
         if (!page) continue;
         const customFont = await getCustomFont(it.pdfjsFontId);
-        const font = customFont ?? (await getFont(pickStdFont(it.fontName)));
+        let font: PDFFont;
+        let usedFont: "original" | "fallback";
+        if (customFont) {
+          font = customFont;
+          usedFont = "original";
+          report.customFontUsed++;
+        } else if (forceOriginalFont && it.source === "native") {
+          // User asked to never substitute the original font: leave glyph untouched.
+          report.skipped++;
+          report.fallbackItems.push({
+            page: it.page,
+            text: it.original,
+            fontName: it.fontName,
+          });
+          continue;
+        } else {
+          font = await getFont(pickStdFont(it.fontName));
+          usedFont = "fallback";
+          report.fallbackUsed++;
+          report.fallbackItems.push({
+            page: it.page,
+            text: it.original,
+            fontName: it.fontName,
+          });
+        }
         const angle = it.pdfRotationDeg;
         const rad = (angle * Math.PI) / 180;
         const cos = Math.cos(rad);
@@ -704,6 +756,23 @@ export default function PdfEditor() {
           }
         }
         if (!it.current) continue;
+        // Verify metrics: same font size as original and width within tolerance
+        const finalMeasured = font.widthOfTextAtSize(it.current, drawSize);
+        const expected =
+          (it.pdfWidth * it.current.length) / Math.max(1, it.original.length);
+        const ratio = finalMeasured / Math.max(1, expected);
+        if (Math.abs(ratio - 1) > 0.18 || Math.abs(drawSize - it.pdfFontSize) > 0.5) {
+          report.mismatches.push({
+            page: it.page,
+            original: it.original,
+            current: it.current,
+            expectedWidth: expected,
+            measuredWidth: finalMeasured,
+            ratio,
+            rotation: angle,
+            usedFont,
+          });
+        }
         page.drawText(it.current, {
           x: it.pdfX,
           y: it.pdfBaselineY,
@@ -753,7 +822,16 @@ export default function PdfEditor() {
       a.download = fileName.replace(/\.pdf$/i, "") + "-editado.pdf";
       a.click();
       URL.revokeObjectURL(url);
-      toast.success("PDF exportado");
+      setExportReport(report);
+      if (report.mismatches.length === 0 && report.fallbackUsed === 0 && report.skipped === 0) {
+        toast.success("PDF exportado · métricas verificadas");
+      } else if (report.mismatches.length > 0) {
+        toast.warning(
+          `PDF exportado · ${report.mismatches.length} divergência(s) de métrica detectada(s)`,
+        );
+      } else {
+        toast.success("PDF exportado");
+      }
     } catch (err) {
       console.error(err);
       toast.error("Falha ao exportar PDF");
@@ -930,6 +1008,99 @@ export default function PdfEditor() {
                   className="size-4"
                 />
               </div>
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className="text-xs"
+                  title="Sempre reusar a fonte embutida no PDF original. Se ela não puder ser extraída, o trecho não é redesenhado (mantém o glyph original)."
+                >
+                  Forçar fonte original
+                </span>
+                <input
+                  type="checkbox"
+                  checked={forceOriginalFont}
+                  onChange={(e) => setForceOriginalFont(e.target.checked)}
+                  className="size-4"
+                />
+              </div>
+            </Card>
+          )}
+
+          {exportReport && (
+            <Card className="p-3 space-y-2">
+              <Label className="text-xs uppercase tracking-wide text-muted-foreground">
+                Relatório do export
+              </Label>
+              <p className="text-[11px] text-muted-foreground leading-relaxed">
+                {exportReport.edited} editado(s) ·{" "}
+                <span className="text-emerald-600">
+                  {exportReport.customFontUsed} c/ fonte original
+                </span>
+                {exportReport.fallbackUsed > 0 && (
+                  <>
+                    {" "}
+                    ·{" "}
+                    <span className="text-amber-600">
+                      {exportReport.fallbackUsed} c/ fonte padrão
+                    </span>
+                  </>
+                )}
+                {exportReport.skipped > 0 && (
+                  <>
+                    {" "}
+                    ·{" "}
+                    <span className="text-rose-600">
+                      {exportReport.skipped} ignorado(s)
+                    </span>
+                  </>
+                )}
+              </p>
+              {exportReport.fallbackUsed > 0 && !forceOriginalFont && (
+                <div className="text-[11px] rounded border border-amber-300/60 bg-amber-50 text-amber-900 px-2 py-1.5 leading-snug">
+                  Não foi possível extrair a fonte original de{" "}
+                  {exportReport.fallbackUsed} trecho(s); foi usada uma fonte padrão
+                  (Helvetica/Times/Courier) como substituta. Ative "Forçar fonte
+                  original" para impedir substituições.
+                </div>
+              )}
+              {exportReport.skipped > 0 && (
+                <div className="text-[11px] rounded border border-rose-300/60 bg-rose-50 text-rose-900 px-2 py-1.5 leading-snug">
+                  {exportReport.skipped} edição(ões) não foram aplicadas porque a
+                  fonte original não pôde ser extraída e "Forçar fonte original"
+                  está ativo.
+                </div>
+              )}
+              {exportReport.mismatches.length > 0 && (
+                <div className="space-y-1">
+                  <p className="text-[11px] font-medium text-muted-foreground">
+                    Divergências de métrica:
+                  </p>
+                  <ul className="text-[11px] space-y-1 max-h-40 overflow-auto">
+                    {exportReport.mismatches.slice(0, 8).map((m, i) => (
+                      <li
+                        key={i}
+                        className="rounded bg-muted/60 px-2 py-1 leading-snug"
+                      >
+                        <div className="truncate">
+                          p.{m.page} · "{m.current}"
+                        </div>
+                        <div className="text-muted-foreground">
+                          largura {Math.round(m.measuredWidth)}/
+                          {Math.round(m.expectedWidth)} ({Math.round(m.ratio * 100)}%)
+                          {Math.abs(m.rotation) > 0.5 && (
+                            <> · rot {Math.round(m.rotation)}°</>
+                          )}{" "}
+                          · {m.usedFont === "original" ? "fonte original" : "fonte padrão"}
+                        </div>
+                      </li>
+                    ))}
+                    {exportReport.mismatches.length > 8 && (
+                      <li className="text-muted-foreground">
+                        +{exportReport.mismatches.length - 8} mais…
+                      </li>
+                    )}
+                  </ul>
+                </div>
+              )}
             </Card>
           )}
 
