@@ -85,6 +85,10 @@ type TextItem = {
   color?: string; // hex, sampled from the original render
 };
 
+type NativeTextRun = Omit<TextItem, "id" | "source" | "original" | "current"> & {
+  text: string;
+};
+
 type FontMeta = {
   bold: boolean;
   italic: boolean;
@@ -225,6 +229,31 @@ function hasOriginalStyle(t: TextItem, meta?: FontMeta, fontBytes?: Uint8Array) 
   return !!meta?.cssFamily || !!fontBytes?.byteLength;
 }
 
+function sameNativeRun(a: NativeTextRun, b: NativeTextRun) {
+  const samePage = a.page === b.page;
+  const sameFont = a.pdfjsFontId === b.pdfjsFontId;
+  const sameRotation = Math.abs(a.pdfRotationDeg - b.pdfRotationDeg) < 0.5;
+  const sameSize = Math.abs(a.pdfFontSize - b.pdfFontSize) <= Math.max(0.8, a.pdfFontSize * 0.08);
+  const sameBaseline = Math.abs(a.pdfBaselineY - b.pdfBaselineY) <= Math.max(1.8, a.pdfFontSize * 0.2);
+  const gap = b.pdfX - (a.pdfX + a.pdfWidth);
+  const tightGap = gap <= Math.max(a.pdfFontSize * 0.9, 12) && gap >= -Math.max(a.pdfFontSize * 0.25, 3);
+  return samePage && sameFont && sameRotation && sameSize && sameBaseline && tightGap;
+}
+
+function mergeNativeRun(a: NativeTextRun, b: NativeTextRun): NativeTextRun {
+  const gap = b.pdfX - (a.pdfX + a.pdfWidth);
+  const needsSpace = gap > Math.max(1.5, a.pdfFontSize * 0.18) && !a.text.endsWith(" ") && !b.text.startsWith(" ");
+  return {
+    ...a,
+    text: `${a.text}${needsSpace ? " " : ""}${b.text}`,
+    width: Math.max(a.x + a.width, b.x + b.width) - Math.min(a.x, b.x),
+    height: Math.max(a.height, b.height),
+    y: Math.min(a.y, b.y),
+    pdfWidth: Math.max(a.pdfX + a.pdfWidth, b.pdfX + b.pdfWidth) - Math.min(a.pdfX, b.pdfX),
+    pdfFontSize: Math.max(a.pdfFontSize, b.pdfFontSize),
+  };
+}
+
 function makeTextImage(
   text: string,
   fontSize: number,
@@ -241,15 +270,16 @@ function makeTextImage(
   const measure = document.createElement("canvas").getContext("2d")!;
   measure.font = font;
   let metrics = measure.measureText(text);
-  const measuredWidth = Math.max(1, metrics.width);
+  let measuredWidth = Math.max(1, metrics.width);
   if (measuredWidth > maxWidth) {
     drawFontSize = Math.max(1, fontSize * (maxWidth / measuredWidth));
     font = `${italic ? "italic " : ""}${bold ? "700 " : "400 "}${drawFontSize}px ${fontFamily}`;
     measure.font = font;
     metrics = measure.measureText(text);
+    measuredWidth = Math.max(1, metrics.width);
   }
-  const ascent = metrics.actualBoundingBoxAscent || fontSize * 0.85;
-  const descent = metrics.actualBoundingBoxDescent || fontSize * 0.25;
+  const ascent = metrics.actualBoundingBoxAscent || drawFontSize * 0.85;
+  const descent = metrics.actualBoundingBoxDescent || drawFontSize * 0.25;
   const width = Math.max(1, measuredWidth + pad * 2);
   const height = Math.max(1, ascent + descent + pad * 2);
   const canvas = document.createElement("canvas");
@@ -461,6 +491,7 @@ export default function PdfEditor() {
         const viewport = page.getViewport({ scale: RENDER_SCALE });
         dims.push({ width: viewport.width, height: viewport.height });
         const tc = await page.getTextContent();
+        const pageRuns: NativeTextRun[] = [];
         for (const raw of tc.items as Array<{
           str: string;
           transform: number[];
@@ -485,8 +516,7 @@ export default function PdfEditor() {
           const fontStyle = (
             (tc.styles as Record<string, { fontFamily?: string }>) || {}
           )[(raw as { fontName?: string }).fontName || ""];
-          items.push({
-            id: uid(),
+          pageRuns.push({
             page: i,
             x,
             y: topY,
@@ -500,11 +530,39 @@ export default function PdfEditor() {
             pdfRotationDeg,
             fontName: fontStyle?.fontFamily,
             pdfjsFontId: (raw as { fontName?: string }).fontName,
-            source: "native",
-            original: raw.str,
-            current: raw.str,
+            text: raw.str,
           });
         }
+        pageRuns
+          .sort((a, b) => a.pdfBaselineY - b.pdfBaselineY || a.pdfX - b.pdfX)
+          .forEach((run) => {
+            const last = items[items.length - 1];
+            if (last?.source === "native" && sameNativeRun({ ...last, text: last.original }, run)) {
+              const merged = mergeNativeRun({ ...last, text: last.original }, run);
+              items[items.length - 1] = {
+                ...last,
+                x: merged.x,
+                y: merged.y,
+                width: merged.width,
+                height: merged.height,
+                pdfX: merged.pdfX,
+                pdfBaselineY: merged.pdfBaselineY,
+                pdfWidth: merged.pdfWidth,
+                pdfFontSize: merged.pdfFontSize,
+                original: merged.text,
+                current: merged.text,
+              };
+            } else {
+              const { text, ...rest } = run;
+              items.push({
+                id: uid(),
+                ...rest,
+                source: "native",
+                original: text,
+                current: text,
+              });
+            }
+          });
       }
       setTextItems(items);
       setPages(dims);
