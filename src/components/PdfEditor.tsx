@@ -290,14 +290,22 @@ function hasOriginalStyle(t: TextItem, meta?: FontMeta, fontBytes?: Uint8Array) 
   return !!meta?.cssFamily || !!fontBytes?.byteLength;
 }
 
-function sameNativeRun(a: NativeTextRun, b: NativeTextRun) {
+function sameNativeRun(
+  a: NativeTextRun,
+  b: NativeTextRun,
+  th: MergeThresholds = DEFAULT_MERGE_THRESHOLDS,
+) {
   const samePage = a.page === b.page;
   const sameFont = a.pdfjsFontId === b.pdfjsFontId;
   const sameRotation = Math.abs(a.pdfRotationDeg - b.pdfRotationDeg) < 0.5;
-  const sameSize = Math.abs(a.pdfFontSize - b.pdfFontSize) <= Math.max(0.8, a.pdfFontSize * 0.08);
-  const sameBaseline = Math.abs(a.pdfBaselineY - b.pdfBaselineY) <= Math.max(1.8, a.pdfFontSize * 0.2);
+  const sameSize =
+    Math.abs(a.pdfFontSize - b.pdfFontSize) <= Math.max(th.sizeMin, a.pdfFontSize * th.sizeMul);
+  const sameBaseline =
+    Math.abs(a.pdfBaselineY - b.pdfBaselineY) <= Math.max(th.baselineMin, a.pdfFontSize * th.baselineMul);
   const gap = b.pdfX - (a.pdfX + a.pdfWidth);
-  const tightGap = gap <= Math.max(a.pdfFontSize * 0.9, 12) && gap >= -Math.max(a.pdfFontSize * 0.25, 3);
+  const tightGap =
+    gap <= Math.max(a.pdfFontSize * th.gapMul, th.gapMin) &&
+    gap >= -Math.max(a.pdfFontSize * 0.25, 3);
   return samePage && sameFont && sameRotation && sameSize && sameBaseline && tightGap;
 }
 
