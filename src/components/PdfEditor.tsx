@@ -427,6 +427,10 @@ export default function PdfEditor() {
   const [ocrEdits, setOcrEdits] = useState<Record<string, string>>({});
   const [replaceMode, setReplaceMode] = useState(true);
   const [forceOriginalFont, setForceOriginalFont] = useState(true);
+  const [mergeThresholds, setMergeThresholds] = useState<MergeThresholds>(DEFAULT_MERGE_THRESHOLDS);
+  const [debugMerge, setDebugMerge] = useState(false);
+  const [mergeLog, setMergeLog] = useState<PageMergeLog[]>([]);
+  const rawPageRunsRef = useRef<Record<number, NativeTextRun[]>>({});
   // ---- Docling extraction mode ----
   type ExtractionMode = "pdfjs" | "docling";
   const [extractionMode, setExtractionMode] = useState<ExtractionMode>(() => {
