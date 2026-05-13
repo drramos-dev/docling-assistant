@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { PDFDocument, StandardFonts, rgb, degrees, type PDFFont } from "pdf-lib";
+import fontkit from "@pdf-lib/fontkit";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
@@ -76,6 +77,7 @@ type TextItem = {
   pdfFontSize: number;
   pdfRotationDeg: number;
   fontName?: string;
+  pdfjsFontId?: string;
   source: "native" | "ocr";
   original: string;
   current: string;
@@ -301,6 +303,7 @@ export default function PdfEditor() {
   const [sigOpen, setSigOpen] = useState(false);
 
   const pdfDocRef = useRef<PdfDocumentProxy | null>(null);
+  const fontDataRef = useRef<Map<string, Uint8Array>>(new Map());
 
   const loadPdf = useCallback(async (bytes: Uint8Array) => {
     try {
@@ -353,6 +356,7 @@ export default function PdfEditor() {
             pdfFontSize,
             pdfRotationDeg,
             fontName: fontStyle?.fontFamily,
+            pdfjsFontId: (raw as { fontName?: string }).fontName,
             source: "native",
             original: raw.str,
             current: raw.str,
@@ -384,6 +388,25 @@ export default function PdfEditor() {
           canvas.height = viewport.height;
           const ctx = canvas.getContext("2d")!;
           await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+          // Capture embedded font bytes for faithful re-export of edited text.
+          try {
+            await page.getOperatorList();
+            const ids = new Set<string>();
+            for (const it of textItems) {
+              if (it.page === i && it.pdfjsFontId) ids.add(it.pdfjsFontId);
+            }
+            for (const id of ids) {
+              if (fontDataRef.current.has(id)) continue;
+              const commonObjs = (page as unknown as { commonObjs: { has(id: string): boolean; get(id: string): unknown } }).commonObjs;
+              if (!commonObjs.has(id)) continue;
+              const f = commonObjs.get(id) as { data?: Uint8Array; mimetype?: string };
+              if (f && f.data && f.data.byteLength > 0) {
+                fontDataRef.current.set(id, f.data);
+              }
+            }
+          } catch {
+            /* font extraction is best-effort */
+          }
         } catch (err) {
           console.error(`Render page ${i} failed:`, err);
         }
@@ -392,7 +415,7 @@ export default function PdfEditor() {
     return () => {
       cancelled = true;
     };
-  }, [pages]);
+  }, [pages, textItems]);
 
   const handleFile = async (file: File) => {
     const buf = new Uint8Array(await file.arrayBuffer());
@@ -607,6 +630,7 @@ export default function PdfEditor() {
     if (!pdfBytes) return;
     try {
       const doc = await PDFDocument.load(pdfBytes);
+      doc.registerFontkit(fontkit);
       const helv = await doc.embedFont(StandardFonts.Helvetica);
       const fontCache = new Map<StandardFonts, PDFFont>();
       fontCache.set(StandardFonts.Helvetica, helv);
@@ -618,6 +642,24 @@ export default function PdfEditor() {
         }
         return f;
       };
+      const customFontCache = new Map<string, PDFFont | null>();
+      const getCustomFont = async (id?: string): Promise<PDFFont | null> => {
+        if (!id) return null;
+        if (customFontCache.has(id)) return customFontCache.get(id) ?? null;
+        const bytes = fontDataRef.current.get(id);
+        if (!bytes || bytes.byteLength === 0) {
+          customFontCache.set(id, null);
+          return null;
+        }
+        try {
+          const f = await doc.embedFont(bytes, { subset: true });
+          customFontCache.set(id, f);
+          return f;
+        } catch {
+          customFontCache.set(id, null);
+          return null;
+        }
+      };
       const docPages = doc.getPages();
 
       // 1. Apply edited existing text: whiteout + redraw (rotation-aware)
@@ -625,8 +667,8 @@ export default function PdfEditor() {
         if (it.current === it.original) continue;
         const page = docPages[it.page - 1];
         if (!page) continue;
-        const stdFont = pickStdFont(it.fontName);
-        const font = await getFont(stdFont);
+        const customFont = await getCustomFont(it.pdfjsFontId);
+        const font = customFont ?? (await getFont(pickStdFont(it.fontName)));
         const angle = it.pdfRotationDeg;
         const rad = (angle * Math.PI) / 180;
         const cos = Math.cos(rad);
