@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { PDFDocument, StandardFonts, rgb, degrees, type PDFFont } from "pdf-lib";
+import fontkit from "@pdf-lib/fontkit";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
@@ -76,6 +77,7 @@ type TextItem = {
   pdfFontSize: number;
   pdfRotationDeg: number;
   fontName?: string;
+  pdfjsFontId?: string;
   source: "native" | "ocr";
   original: string;
   current: string;
