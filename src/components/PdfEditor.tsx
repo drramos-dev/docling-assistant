@@ -1077,13 +1077,35 @@ export default function PdfEditor() {
         const meta = it.pdfjsFontId ? fontMeta[it.pdfjsFontId] : undefined;
         const isBold = !!meta?.bold;
         const isItalic = !!meta?.italic;
-        const customFont = await getCustomFont(it.pdfjsFontId);
+        const customFont = forceOriginalFont ? await getCustomFont(it.pdfjsFontId) : null;
         let font: PDFFont;
         let usedFont: "original" | "fallback";
         if (customFont) {
           font = customFont;
           usedFont = "original";
           report.customFontUsed++;
+        } else if (forceOriginalFont && meta?.cssFamily && typeof document !== "undefined") {
+          const drawColor = it.color || "#000000";
+          const { fontFamily, isBold: previewBold, isItalic: previewItalic } = getItemFontStyle(it, meta);
+          const raster = makeTextImage(
+            it.current,
+            it.pdfFontSize,
+            it.pdfWidth,
+            fontFamily,
+            previewBold,
+            previewItalic,
+            drawColor,
+          );
+          const png = await doc.embedPng(raster.dataUrl);
+          page.drawImage(png, {
+            x: it.pdfX - raster.leftPad,
+            y: it.pdfBaselineY - (raster.height - raster.baselineOffset),
+            width: raster.width,
+            height: raster.height,
+            rotate: degrees(angle),
+          });
+          report.customFontUsed++;
+          continue;
         } else {
           const variant = pickStdFont(it.fontName, meta);
           font = await getFont(variant);
