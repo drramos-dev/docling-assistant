@@ -542,9 +542,11 @@ export default function PdfEditor() {
   const [mergeThresholds, setMergeThresholds] = useState<MergeThresholds>(DEFAULT_MERGE_THRESHOLDS);
   const [debugMerge, setDebugMerge] = useState(false);
   const [mergeLog, setMergeLog] = useState<PageMergeLog[]>([]);
-  // Per-font correction for the preview font-size scale (default 1.35× to
-  // convert pdf.js cap-height into CSS em-box). Keyed by pdfjsFontId; the
-  // special "_default" entry applies to items without a font id.
+  // Per-font correction for the preview font-size scale. pdf.js already
+  // reports the em-box height (sqrt(t[2]²+t[3]²)) in `height`, so the
+  // default is 1.0 — using 1.35 made edited text render ~35% larger than
+  // the original glyph. Keyed by pdfjsFontId; "_default" applies to items
+  // without a font id.
   const [previewFontScale, setPreviewFontScale] = useState<Record<string, number>>({});
   // Per-font multiplier for the auto-coverage whiteout padding. 1 = use the
   // computed pad as-is; >1 grows the box for fonts that overshoot.
@@ -1965,7 +1967,7 @@ export default function PdfEditor() {
                 return (
                   <ul className="space-y-2 max-h-72 overflow-auto pr-1">
                     {ids.map((id) => {
-                      const scale = previewFontScale[id] ?? 1.35;
+                      const scale = previewFontScale[id] ?? 1.0;
                       const factor = whiteoutFontFactor[id] ?? 1;
                       const meta = id === "_default" ? undefined : fontMeta[id];
                       const sample = textItems.find(
@@ -2492,7 +2494,7 @@ export default function PdfEditor() {
                           // cap-height by default. The factor is per-font so
                           // specific PDF fonts can be tuned individually.
                           const fontKey = t.pdfjsFontId || "_default";
-                          const previewScale = previewFontScale[fontKey] ?? 1.35;
+                          const previewScale = previewFontScale[fontKey] ?? 1.0;
                           const fittedFontSize = t.height * fitScale * previewScale;
                           const textColor = t.color || "#000";
                           const markKey = snippetKeyOf(t);
