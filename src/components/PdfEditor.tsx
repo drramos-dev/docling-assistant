@@ -959,6 +959,7 @@ export default function PdfEditor() {
     setDoclingStatus("idle");
     setDoclingMessage("");
     await loadPdf(buf);
+    void registerDocument(file.name);
     toast.success("PDF carregado");
     if (extractionMode === "docling" && doclingUrl.trim()) {
       // Run Docling automatically when configured
