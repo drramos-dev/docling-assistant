@@ -15,8 +15,11 @@ import {
   MousePointer2,
   ScanText,
   Loader2,
+  Highlighter,
 } from "lucide-react";
 import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
 
 type PdfJsLib = typeof import("pdfjs-dist");
 type PdfDocumentProxy = Awaited<ReturnType<PdfJsLib["getDocument"]>["promise"]>;
@@ -35,7 +38,11 @@ async function getPdfJs() {
   return pdfjsPromise;
 }
 
-type Tool = "select" | "text" | "signature";
+type Tool = "select" | "text" | "signature" | "mark";
+
+function snippetKeyOf(t: { page: number; pdfX: number; pdfBaselineY: number; original: string }) {
+  return `${t.page}:${Math.round(t.pdfX)}:${Math.round(t.pdfBaselineY)}:${(t.original || "").slice(0, 60)}`;
+}
 
 type TextAnnotation = {
   id: string;
