@@ -15,8 +15,11 @@ import {
   MousePointer2,
   ScanText,
   Loader2,
+  Highlighter,
 } from "lucide-react";
 import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
 
 type PdfJsLib = typeof import("pdfjs-dist");
 type PdfDocumentProxy = Awaited<ReturnType<PdfJsLib["getDocument"]>["promise"]>;
@@ -35,7 +38,11 @@ async function getPdfJs() {
   return pdfjsPromise;
 }
 
-type Tool = "select" | "text" | "signature";
+type Tool = "select" | "text" | "signature" | "mark";
+
+function snippetKeyOf(t: { page: number; pdfX: number; pdfBaselineY: number; original: string }) {
+  return `${t.page}:${Math.round(t.pdfX)}:${Math.round(t.pdfBaselineY)}:${(t.original || "").slice(0, 60)}`;
+}
 
 type TextAnnotation = {
   id: string;
@@ -604,6 +611,64 @@ export default function PdfEditor() {
   };
   const [exportReport, setExportReport] = useState<ExportReport | null>(null);
 
+  // ----- PDF markings (persisted) -----
+  const { user } = useAuth();
+  const [documentId, setDocumentId] = useState<string | null>(null);
+  const [markedKeys, setMarkedKeys] = useState<Set<string>>(new Set());
+
+  const registerDocument = useCallback(
+    async (name: string) => {
+      if (!user) return;
+      const { data, error } = await supabase
+        .from("pdf_documents")
+        .insert({ user_id: user.id, name })
+        .select("id")
+        .single();
+      if (error) {
+        console.error(error);
+        return;
+      }
+      setDocumentId(data.id);
+      setMarkedKeys(new Set());
+    },
+    [user],
+  );
+
+  const toggleMark = useCallback(
+    async (t: TextItem) => {
+      if (!user || !documentId) {
+        toast.error("Carregue um PDF primeiro");
+        return;
+      }
+      const key = snippetKeyOf(t);
+      const isMarked = markedKeys.has(key);
+      if (isMarked) {
+        const next = new Set(markedKeys);
+        next.delete(key);
+        setMarkedKeys(next);
+        const { error } = await supabase
+          .from("pdf_markings")
+          .delete()
+          .eq("document_id", documentId)
+          .eq("snippet_key", key);
+        if (error) toast.error(error.message);
+      } else {
+        const next = new Set(markedKeys);
+        next.add(key);
+        setMarkedKeys(next);
+        const { error } = await supabase.from("pdf_markings").insert({
+          document_id: documentId,
+          user_id: user.id,
+          page: t.page,
+          snippet_key: key,
+          text: t.original,
+        });
+        if (error) toast.error(error.message);
+      }
+    },
+    [user, documentId, markedKeys],
+  );
+
   const runOcr = useCallback(async () => {
     const pdf = pdfDocRef.current;
     if (!pdf) return;
@@ -894,6 +959,7 @@ export default function PdfEditor() {
     setDoclingStatus("idle");
     setDoclingMessage("");
     await loadPdf(buf);
+    void registerDocument(file.name);
     toast.success("PDF carregado");
     if (extractionMode === "docling" && doclingUrl.trim()) {
       // Run Docling automatically when configured
@@ -1597,7 +1663,22 @@ export default function PdfEditor() {
                 <PenLine className="size-4" />
                 <span className="text-[10px]">Assinar</span>
               </Button>
+              <Button
+                variant={tool === "mark" ? "default" : "outline"}
+                size="sm"
+                onClick={() => setTool(tool === "mark" ? "select" : "mark")}
+                className="flex-col h-auto py-2 gap-1"
+                disabled={!pdfBytes}
+              >
+                <Highlighter className="size-4" />
+                <span className="text-[10px]">Marcar</span>
+              </Button>
             </div>
+            {tool === "mark" && (
+              <p className="mt-2 text-[11px] text-muted-foreground">
+                Clique em um trecho de texto do PDF para marcar/desmarcar.
+              </p>
+            )}
           </Card>
 
           {/* Controles de tamanho/cor removidos: edição preserva exatamente o estilo original do PDF. */}
@@ -2414,11 +2495,17 @@ export default function PdfEditor() {
                           const previewScale = previewFontScale[fontKey] ?? 1.35;
                           const fittedFontSize = t.height * fitScale * previewScale;
                           const textColor = t.color || "#000";
+                          const markKey = snippetKeyOf(t);
+                          const isMarked = markedKeys.has(markKey);
                           return (
                             <div
                               key={t.id}
                               onClick={(e) => {
                                 e.stopPropagation();
+                                if (tool === "mark") {
+                                  void toggleMark(t);
+                                  return;
+                                }
                                 if (tool !== "select") return;
                                 if (forceOriginalFont && t.source === "native" && !canEditOriginal) {
                                   toast.error("Fonte original não identificada — use Docling ou outro PDF antes de editar este trecho.");
@@ -2428,15 +2515,24 @@ export default function PdfEditor() {
                               }}
                               style={{
                                 ...getTextBoxStyle(t),
-                                cursor: tool === "select" ? "text" : "default",
-                                background: isEditing
+                                cursor:
+                                  tool === "mark"
+                                    ? "pointer"
+                                    : tool === "select"
+                                    ? "text"
+                                    : "default",
+                                background: isMarked
+                                  ? "rgba(250,204,21,0.45)"
+                                  : isEditing
                                   ? "rgba(255,255,255,1)"
                                   : isEdited
                                   ? "rgba(255,235,150,0.55)"
                                   : t.source === "ocr"
                                   ? "rgba(34,197,94,0.08)"
                                   : "rgba(59,130,246,0.001)",
-                                outline: isEditing
+                                outline: isMarked
+                                  ? "1.5px solid rgb(202,138,4)"
+                                  : isEditing
                                   ? "1.5px solid hsl(220 90% 56%)"
                                   : "none",
                               }}
