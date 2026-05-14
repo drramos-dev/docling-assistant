@@ -2495,11 +2495,17 @@ export default function PdfEditor() {
                           const previewScale = previewFontScale[fontKey] ?? 1.35;
                           const fittedFontSize = t.height * fitScale * previewScale;
                           const textColor = t.color || "#000";
+                          const markKey = snippetKeyOf(t);
+                          const isMarked = markedKeys.has(markKey);
                           return (
                             <div
                               key={t.id}
                               onClick={(e) => {
                                 e.stopPropagation();
+                                if (tool === "mark") {
+                                  void toggleMark(t);
+                                  return;
+                                }
                                 if (tool !== "select") return;
                                 if (forceOriginalFont && t.source === "native" && !canEditOriginal) {
                                   toast.error("Fonte original não identificada — use Docling ou outro PDF antes de editar este trecho.");
@@ -2509,15 +2515,24 @@ export default function PdfEditor() {
                               }}
                               style={{
                                 ...getTextBoxStyle(t),
-                                cursor: tool === "select" ? "text" : "default",
-                                background: isEditing
+                                cursor:
+                                  tool === "mark"
+                                    ? "pointer"
+                                    : tool === "select"
+                                    ? "text"
+                                    : "default",
+                                background: isMarked
+                                  ? "rgba(250,204,21,0.45)"
+                                  : isEditing
                                   ? "rgba(255,255,255,1)"
                                   : isEdited
                                   ? "rgba(255,235,150,0.55)"
                                   : t.source === "ocr"
                                   ? "rgba(34,197,94,0.08)"
                                   : "rgba(59,130,246,0.001)",
-                                outline: isEditing
+                                outline: isMarked
+                                  ? "1.5px solid rgb(202,138,4)"
+                                  : isEditing
                                   ? "1.5px solid hsl(220 90% 56%)"
                                   : "none",
                               }}
