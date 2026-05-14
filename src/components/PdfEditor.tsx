@@ -2384,7 +2384,7 @@ export default function PdfEditor() {
                         const fontKey = t.pdfjsFontId || "_default";
                         const meta = t.pdfjsFontId ? fontMeta[t.pdfjsFontId] : undefined;
                         const { fontFamily, isBold, isItalic } = getItemFontStyle(t, meta);
-                        const previewScale = previewFontScale[fontKey] ?? 1.35;
+                        const previewScale = previewFontScale[fontKey] ?? 1.0;
                         const fitScale = getPreviewFitScale(t, fontFamily, isBold, isItalic);
                         const fittedFontSize = t.height * fitScale * previewScale;
                         const fontFactor = whiteoutFontFactor[fontKey] ?? 1;
