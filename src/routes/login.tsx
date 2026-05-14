@@ -21,10 +21,20 @@ function LoginPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      if (data.session) nav({ to: "/" });
+    supabase.auth.getSession().then(async ({ data }) => {
+      if (data.session) await redirectByRole(data.session.user.id);
     });
   }, [nav]);
+
+  async function redirectByRole(userId: string) {
+    const { data } = await supabase
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", userId)
+      .eq("role", "admin")
+      .maybeSingle();
+    nav({ to: data ? "/admin" : "/" });
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -42,8 +52,12 @@ function LoginPage() {
         if (error) throw error;
         toast.success("Account created. You're signed in.");
       } else {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
+        if (data.user) {
+          await redirectByRole(data.user.id);
+          return;
+        }
       }
       nav({ to: "/" });
     } catch (err: any) {
@@ -65,7 +79,12 @@ function LoginPage() {
       return;
     }
     if (result.redirected) return;
-    nav({ to: "/" });
+    const { data } = await supabase.auth.getSession();
+    if (data.session) {
+      await redirectByRole(data.session.user.id);
+    } else {
+      nav({ to: "/" });
+    }
   }
 
   return (
