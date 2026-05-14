@@ -1663,7 +1663,22 @@ export default function PdfEditor() {
                 <PenLine className="size-4" />
                 <span className="text-[10px]">Assinar</span>
               </Button>
+              <Button
+                variant={tool === "mark" ? "default" : "outline"}
+                size="sm"
+                onClick={() => setTool(tool === "mark" ? "select" : "mark")}
+                className="flex-col h-auto py-2 gap-1"
+                disabled={!pdfBytes}
+              >
+                <Highlighter className="size-4" />
+                <span className="text-[10px]">Marcar</span>
+              </Button>
             </div>
+            {tool === "mark" && (
+              <p className="mt-2 text-[11px] text-muted-foreground">
+                Clique em um trecho de texto do PDF para marcar/desmarcar.
+              </p>
+            )}
           </Card>
 
           {/* Controles de tamanho/cor removidos: edição preserva exatamente o estilo original do PDF. */}
