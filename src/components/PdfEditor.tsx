@@ -611,6 +611,64 @@ export default function PdfEditor() {
   };
   const [exportReport, setExportReport] = useState<ExportReport | null>(null);
 
+  // ----- PDF markings (persisted) -----
+  const { user } = useAuth();
+  const [documentId, setDocumentId] = useState<string | null>(null);
+  const [markedKeys, setMarkedKeys] = useState<Set<string>>(new Set());
+
+  const registerDocument = useCallback(
+    async (name: string) => {
+      if (!user) return;
+      const { data, error } = await supabase
+        .from("pdf_documents")
+        .insert({ user_id: user.id, name })
+        .select("id")
+        .single();
+      if (error) {
+        console.error(error);
+        return;
+      }
+      setDocumentId(data.id);
+      setMarkedKeys(new Set());
+    },
+    [user],
+  );
+
+  const toggleMark = useCallback(
+    async (t: TextItem) => {
+      if (!user || !documentId) {
+        toast.error("Carregue um PDF primeiro");
+        return;
+      }
+      const key = snippetKeyOf(t);
+      const isMarked = markedKeys.has(key);
+      if (isMarked) {
+        const next = new Set(markedKeys);
+        next.delete(key);
+        setMarkedKeys(next);
+        const { error } = await supabase
+          .from("pdf_markings")
+          .delete()
+          .eq("document_id", documentId)
+          .eq("snippet_key", key);
+        if (error) toast.error(error.message);
+      } else {
+        const next = new Set(markedKeys);
+        next.add(key);
+        setMarkedKeys(next);
+        const { error } = await supabase.from("pdf_markings").insert({
+          document_id: documentId,
+          user_id: user.id,
+          page: t.page,
+          snippet_key: key,
+          text: t.original,
+        });
+        if (error) toast.error(error.message);
+      }
+    },
+    [user, documentId, markedKeys],
+  );
+
   const runOcr = useCallback(async () => {
     const pdf = pdfDocRef.current;
     if (!pdf) return;
